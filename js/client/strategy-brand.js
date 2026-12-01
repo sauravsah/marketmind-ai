@@ -60,7 +60,7 @@ export function strategyStageIcon(strategy) {
   if (strategy?.opportunityRadar) return 'radar';
   if (strategy?.audienceInsights) return 'message';
   if (strategy?.research) return 'radar';
-  return 'sparkles';
+  return 'book';
 }
 
 export function strategyUpdatedAt(strategy) {

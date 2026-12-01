@@ -67,7 +67,7 @@ test('brand content and labels stay honest about what exists', () => {
 test('stage labels follow the furthest completed stage', () => {
   const base = createDefaultStrategy();
   assert.equal(strategyStageLabel(base), 'Strategy brief');
-  assert.equal(strategyStageIcon(base), 'sparkles');
+  assert.equal(strategyStageIcon(base), 'book');
   assert.equal(strategyStageLabel({ ...base, research: { meta: { researchedAt: '2026-11-01' } } }), 'Market research');
   assert.equal(strategyStageLabel({ ...base, audienceInsights: {} }), 'Audience intelligence');
   assert.equal(strategyStageLabel({ ...base, opportunityRadar: {} }), 'Opportunity radar');
