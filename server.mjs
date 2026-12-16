@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { getPublicRuntimeConfig } from './server/config.mjs';
 import { loadEnvironmentFile } from './server/load-env.mjs';
 import { handleWorkerRequest } from './server/worker.mjs';
+import { LOCAL_SECURITY_HEADERS as SECURITY_HEADERS } from './server/security-headers.mjs';
+import { isPublicStaticPath } from './server/static-files.mjs';
 
 await loadEnvironmentFile();
 
@@ -17,13 +19,14 @@ const mime = {
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
 };
-
-function isBlockedStaticPath(requestedPath) {
-  return requestedPath.split('/').some((segment) => segment.startsWith('.env') || /service[-_]?account|firebase[-_]?admin/i.test(segment));
-}
 
 async function proxyWorkerRequest(request, response) {
   const method = request.method || 'GET';
@@ -34,7 +37,7 @@ async function proxyWorkerRequest(request, response) {
     duplex: 'half',
   });
   const webResponse = await handleWorkerRequest(webRequest, process.env, {});
-  const headers = Object.fromEntries(webResponse.headers.entries());
+  const headers = { ...SECURITY_HEADERS, ...Object.fromEntries(webResponse.headers.entries()) };
   response.writeHead(webResponse.status, headers);
   if (!webResponse.body) {
     response.end();
@@ -58,26 +61,35 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  const requestedPath = request.url === '/' ? '/index.html' : request.url.split('?')[0];
-  if (isBlockedStaticPath(requestedPath)) {
-    response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-    response.end('Not found');
+  // Only the public static allowlist is served, mirroring dist/ on Vercel, so
+  // local runs never expose .git, .env, server code, tests, or tool logs.
+  let requestedPath = '/';
+  try {
+    requestedPath = decodeURIComponent(String(request.url || '/').split('?')[0].split('#')[0]);
+  } catch {
+    requestedPath = '';
+  }
+  if (requestedPath === '/') requestedPath = '/index.html';
+  if (!isPublicStaticPath(requestedPath)) {
+    const notFound = await readFile(join(root, '404.html'));
+    response.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': mime['.html'] });
+    response.end(notFound);
     return;
   }
-  const safePath = normalize(requestedPath).replace(/^([.][.][/\\])+/, '');
-  const filePath = join(root, safePath.replace(/^[/\\]+/, ''));
+  const filePath = join(root, normalize(requestedPath).replace(/^[/\\]+/, ''));
 
   try {
     const contents = await readFile(filePath);
     response.writeHead(200, {
+      ...SECURITY_HEADERS,
       'Content-Type': mime[extname(filePath)] || 'application/octet-stream',
       'Cache-Control': 'no-cache',
     });
     response.end(contents);
   } catch {
-    const fallback = await readFile(join(root, 'index.html'));
-    response.writeHead(200, { 'Content-Type': mime['.html'] });
-    response.end(fallback);
+    const notFound = await readFile(join(root, '404.html'));
+    response.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': mime['.html'] });
+    response.end(notFound);
   }
 });
 
