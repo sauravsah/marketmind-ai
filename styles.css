@@ -1987,3 +1987,21 @@ html { color-scheme: dark; }
 /* Source detail is intentionally dark in either theme. */
 .source-modal .source-trust-check strong { color: #edf2e8; }
 .source-modal .source-trust-check > div > span { color: #b5bdae; }
+
+/* Launch readiness: skip link, legal links, info notices, very small screens. */
+.skip-link { position: absolute; left: 12px; top: -60px; z-index: 100; padding: 10px 14px; color: var(--accent-ink, #13170a); background: var(--public-green, var(--accent)); font-weight: 600; text-decoration: none; }
+.skip-link:focus { top: 12px; }
+main:focus { outline: none; }
+.public-footer-links { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.public-footer-links a { color: inherit; text-decoration: none; }
+.public-footer-links a:hover, .public-footer-links a:focus-visible { color: var(--public-ink, var(--text-primary)); text-decoration: underline; }
+.auth-legal-note { margin-top: 10px; color: var(--public-muted); font-size: 11px; line-height: 1.55; }
+.auth-legal-note a { color: var(--public-green, var(--accent)); }
+.form-feedback.info { color: var(--public-ink, var(--text-primary)); background: rgba(255,255,255,.04); border: 1px solid var(--public-line, var(--border)); }
+@media (max-width: 380px) {
+  .public-header { gap: 10px; }
+  .public-actions { gap: 6px; }
+  .public-actions .public-theme-toggle { display: none; }
+  .public-actions .button-primary { padding-inline: 10px; white-space: nowrap; }
+  .public-actions .button-primary svg { display: none; }
+}

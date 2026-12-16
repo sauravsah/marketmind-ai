@@ -7,6 +7,18 @@ let client = null;
 let clientPromise = null;
 let accountEpoch = 0;
 
+// Kept dependency-free on purpose (tests load this module from a data: URL).
+export function normalizeAccess(access) {
+  if (!access || typeof access !== 'object') return null;
+  const mode = access.mode === 'public' ? 'public' : 'invite-only';
+  const dailyLimit = Number(access.dailyLimit);
+  return {
+    mode,
+    generationEnabled: access.generationEnabled !== false,
+    ...(mode === 'public' && Number.isFinite(dailyLimit) && dailyLimit > 0 ? { dailyLimit: Math.floor(dailyLimit) } : {}),
+  };
+}
+
 function normalizeRuntime(config = {}) {
   const firebase = config?.firebase || {};
   return {
@@ -19,7 +31,14 @@ function normalizeRuntime(config = {}) {
       appId: String(firebase.appId || ''),
       measurementId: String(firebase.measurementId || ''),
     },
+    access: normalizeAccess(config?.access),
   };
+}
+
+// The server's generation access mode, once the public runtime config has
+// loaded; null before that or when the config is unavailable.
+export function getRuntimeAccess() {
+  return runtime?.access || null;
 }
 
 async function loadRuntime() {
@@ -66,7 +85,7 @@ async function getClient() {
 }
 
 function unavailableError() {
-  return new Error('Authentication is not configured yet. Add the Firebase web configuration to the server environment.');
+  return new Error('Sign-in is temporarily unavailable. Please try again in a few minutes.');
 }
 
 function toUser(user) {
@@ -393,14 +412,16 @@ export async function authenticatedFetch(input, init = {}) {
 export function authErrorMessage(error) {
   const code = String(error?.code || '').toLowerCase();
   const message = String(error?.message || '').toLowerCase();
-  if (message.includes('not configured')) return 'Authentication is not configured yet. Add the Firebase web configuration to the server environment.';
+  if (message.includes('not configured') || message.includes('temporarily unavailable')) return 'Sign-in is temporarily unavailable. Please try again in a few minutes.';
   if (message.includes('invite-only') || message.includes('beta administrator') || code.includes('permission-denied') || code.includes('blocking-function')) return 'MarketMind is currently invite-only. Contact the beta administrator for access.';
   if (code.includes('invalid-credential') || code.includes('wrong-password') || message.includes('invalid login credentials')) return 'That email and password combination was not recognized.';
   if (code.includes('email-already-in-use')) return 'An account already exists for that email. Try signing in instead.';
   if (code.includes('user-not-found')) return 'That email and password combination was not recognized.';
   if (code.includes('invalid-action-code') || code.includes('expired-action-code')) return 'That reset link has expired. Request a new password reset email.';
-  if (code.includes('weak-password') || message.includes('password')) return 'Use a password with at least 8 characters.';
+  if (code.includes('invalid-email') || code.includes('missing-email')) return 'Enter a valid email address.';
+  if (code.includes('network-request-failed')) return 'We could not reach the sign-in service. Check your connection and try again.';
+  if (code.includes('weak-password') || code.includes('missing-password') || code.includes('password-does-not-meet-requirements')) return 'Use a password with at least 8 characters.';
   if (code.includes('too-many-requests') || message.includes('rate limit') || message.includes('too many')) return 'Too many attempts. Please wait a moment and try again.';
-  if (code.includes('operation-not-allowed')) return 'Email and password accounts are not enabled in Firebase yet.';
+  if (code.includes('operation-not-allowed')) return 'Email sign-up is not available right now. Please try again later.';
   return 'We could not complete that request. Please try again.';
 }
