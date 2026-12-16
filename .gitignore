@@ -4,3 +4,9 @@
 node_modules/
 .corepack/
 .vercel/
+# Local emulator and tooling junk
+*.log
+firebase-debug*.log
+firestore-debug*.log
+*.backup-*
+.DS_Store
