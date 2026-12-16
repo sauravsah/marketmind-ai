@@ -4,7 +4,7 @@ import { identifyOpportunities } from '../js/services/opportunity.js';
 import { generateCampaignStrategy } from '../js/services/campaign.js';
 import { getInternalProviderConfig, getPublicRuntimeConfig } from './config.mjs';
 import { authenticateFirebaseRequest } from './firebase-auth.mjs';
-import { decideBetaAccess } from '../functions/access.mjs';
+import { checkGenerationAccess, consumeGenerationQuota, publicAccessSummary } from './usage-limits.mjs';
 import { feedbackId, normalizeFeedbackPayload } from './feedback.mjs';
 
 const MAX_BODY_BYTES = 1_000_000;
@@ -135,8 +135,35 @@ function streamRateLimit(key, now = Date.now()) {
   return { ok: true };
 }
 
+// Small fixed-window limiter for the non-generation POST routes (feedback,
+// access requests). They spend no provider quota but write logs and records,
+// so one account must not be able to flood them.
+const simpleRateLog = new Map();
+
+function simpleRateLimit(bucket, key, max, windowMs, now = Date.now()) {
+  const id = `${bucket}:${key}`;
+  if (simpleRateLog.size > 5000) {
+    for (const [entryKey, entry] of simpleRateLog) if (now - entry.windowStart >= windowMs) simpleRateLog.delete(entryKey);
+  }
+  let entry = simpleRateLog.get(id);
+  if (!entry || now - entry.windowStart >= windowMs) {
+    entry = { windowStart: now, count: 0 };
+    simpleRateLog.set(id, entry);
+  }
+  entry.count += 1;
+  if (entry.count > max) return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((entry.windowStart + windowMs - now) / 1000)) };
+  return { ok: true };
+}
+
+function tooManyRequests(message, requestId, retryAfterSeconds) {
+  const response = jsonResponse({ error: message, code: 'rate-limited', requestId, retryAfterSeconds }, 429, requestId);
+  response.headers.set('Retry-After', String(retryAfterSeconds));
+  return response;
+}
+
 export function resetStreamRateLimitsForTests() {
   streamRateLog.clear();
+  simpleRateLog.clear();
 }
 
 async function handleStream(request, path, env) {
@@ -151,24 +178,24 @@ async function handleStream(request, path, env) {
     return jsonResponse({ error: auth.message, requestId }, auth.status, requestId);
   }
 
-  // Invite-only gate for provider-spending routes. The Firebase Auth blocking
-  // function that was meant to enforce this cannot run on the project's Spark
-  // plan, so the allowlist is enforced here, after the token's verified email
-  // is known and before any provider quota is spent or rate budget consumed.
-  const access = decideBetaAccess({
-    email: auth.user?.email,
-    mode: env?.BETA_ACCESS_MODE,
-    allowlist: env?.BETA_ALLOWED_EMAILS,
-  });
+  // Access gate for provider-spending routes, after the token's verified
+  // email is known and before any provider quota is spent or rate budget
+  // consumed. Invite-only by default (fails closed); BETA_ACCESS_MODE=public
+  // opens it to verified accounts within durable daily caps (usage-limits.mjs).
+  // The Firebase Auth blocking function cannot run on the project's Spark
+  // plan, so this server check is the enforcement point.
+  const access = checkGenerationAccess({ email: auth.user?.email, env });
   if (!access.allowed) {
-    console.warn(JSON.stringify({ event: 'api_request', requestId, route: path, status: 403, durationMs: Date.now() - startedAt, providerState: 'not-started', errorCode: 'not-allowlisted', user }));
-    return jsonResponse({ error: 'MarketMind is in an invite-only pilot. Your account is registered, but research and generation access is not turned on for it yet. Access is added by hand in small waves as seats open.', requestId }, 403, requestId);
+    console.warn(JSON.stringify({ event: 'api_request', requestId, route: path, status: access.status, durationMs: Date.now() - startedAt, providerState: 'not-started', errorCode: access.code, user }));
+    return jsonResponse({ error: access.message, code: access.code, requestId }, access.status, requestId);
   }
 
   const limit = streamRateLimit(user);
   if (!limit.ok) {
     console.warn(JSON.stringify({ event: 'api_rate_limited', requestId, route: path, status: 429, retryAfterSeconds: limit.retryAfterSeconds, user }));
-    return jsonResponse({ error: 'You have reached the analysis rate limit. Please wait before starting another run.', requestId, retryAfterSeconds: limit.retryAfterSeconds }, 429, requestId);
+    const limited = jsonResponse({ error: 'You have reached the analysis rate limit. Please wait before starting another run.', code: 'rate-limited', requestId, retryAfterSeconds: limit.retryAfterSeconds }, 429, requestId);
+    limited.headers.set('Retry-After', String(limit.retryAfterSeconds));
+    return limited;
   }
 
   let payload;
@@ -177,6 +204,21 @@ async function handleStream(request, path, env) {
   } catch (error) {
     return jsonResponse({ error: error.message || 'Request body was not valid JSON.', requestId }, 400, requestId);
   }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !payload.context || typeof payload.context !== 'object' || Array.isArray(payload.context)) {
+    return jsonResponse({ error: 'Request is missing the strategy context.', requestId }, 400, requestId);
+  }
+
+  if (access.metered) {
+    const quota = await consumeGenerationQuota({ email: auth.user?.email, uidKey: user, env });
+    if (!quota.allowed) {
+      console.warn(JSON.stringify({ event: quota.status === 429 ? 'api_quota_limited' : 'api_request', requestId, route: path, status: quota.status, errorCode: quota.code, retryAfterSeconds: quota.retryAfterSeconds, user }));
+      const headers = quota.retryAfterSeconds ? { 'Retry-After': String(quota.retryAfterSeconds) } : {};
+      const response = jsonResponse({ error: quota.message, code: quota.code, requestId, ...(quota.retryAfterSeconds ? { retryAfterSeconds: quota.retryAfterSeconds } : {}) }, quota.status, requestId);
+      for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
+      return response;
+    }
+  }
+
   const route = STREAM_ROUTES[path];
   const config = getInternalProviderConfig(env);
   return sseResponse(
@@ -192,6 +234,8 @@ async function handleFeedback(request, env) {
   const auth = await authenticateFirebaseRequest(request, { projectId: getPublicRuntimeConfig(env).firebase.projectId });
   const user = await anonymizeUserId(auth.user?.uid);
   if (!auth.ok) return jsonResponse({ error: auth.message, requestId }, auth.status, requestId);
+  const limit = simpleRateLimit('feedback', user, 10, 60 * 60 * 1000);
+  if (!limit.ok) return tooManyRequests('Thanks - we have your recent feedback. Please wait a little before sending more.', requestId, limit.retryAfterSeconds);
   let payload;
   try {
     payload = await readJson(request);
@@ -215,6 +259,8 @@ async function handleAccessRequest(request, env) {
   // cannot ask for a seat on behalf of a different address. This route stays
   // outside the allowlist gate on purpose: it spends no provider quota, and
   // the people who need it are exactly the ones the gate turns away.
+  const limit = simpleRateLimit('access-request', user, 5, 24 * 60 * 60 * 1000);
+  if (!limit.ok) return tooManyRequests('Your access request is already in the queue.', requestId, limit.retryAfterSeconds);
   const email = String(auth.user?.email || '').trim().toLowerCase();
   if (!email) return jsonResponse({ error: 'Your account does not have an email address to request access with.', requestId }, 400, requestId);
   console.log(JSON.stringify({ event: 'beta_access_request', requestId, user, email, submittedAt: new Date().toISOString(), durationMs: Date.now() - startedAt }));
@@ -224,7 +270,7 @@ async function handleAccessRequest(request, env) {
 export async function handleWorkerRequest(request, env = {}, ctx = {}) {
   const url = new URL(request.url);
   if (request.method === 'GET' && ['/api/public-config', '/api/public-runtime-config'].includes(url.pathname)) {
-    return jsonResponse(getPublicRuntimeConfig(env), 200, requestIdFor(request));
+    return jsonResponse({ ...getPublicRuntimeConfig(env), access: publicAccessSummary(env) }, 200, requestIdFor(request));
   }
   if (request.method === 'POST' && url.pathname === '/api/feedback') return handleFeedback(request, env);
   if (request.method === 'POST' && url.pathname === '/api/access-request') return handleAccessRequest(request, env);
