@@ -84,3 +84,12 @@ test('research page offers to run research when nothing has been attempted, inst
   assert.match(app, /if \(!\(research\.runs\?\.length\) && !research\.meta\?\.warnings\?\.length && !research\.meta\?\.lastAttemptedAt\) return researchNotRunPage\(research\);/);
   assert.match(app, /function researchNotRunPage[\s\S]*data-action="refresh-research"/);
 });
+
+test('source links only ever point at http(s) URLs', () => {
+  assert.match(app, /href="\$\{escapeHtml\(safeExternalUrl\(actual\.url\)\)\}"/);
+  const body = app.match(/function safeExternalUrl\(value\) \{[\s\S]*?\n\}/)[0];
+  const safeExternalUrl = new Function(`${body}; return safeExternalUrl;`)();
+  assert.equal(safeExternalUrl('javascript:alert(1)'), '#');
+  assert.equal(safeExternalUrl('data:text/html,hi'), '#');
+  assert.equal(safeExternalUrl('https://example.com/a'), 'https://example.com/a');
+});
