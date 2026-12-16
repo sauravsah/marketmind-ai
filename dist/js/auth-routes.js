@@ -1,5 +1,5 @@
 export const PUBLIC_ROUTES = new Set(['landing', 'sign-in', 'sign-up', 'verify-email', 'forgot-password', 'reset-password']);
-export const PROTECTED_ROUTES = new Set(['dashboard', 'strategy', 'research', 'audience', 'radar', 'campaigns', 'brand', 'workspace']);
+export const PROTECTED_ROUTES = new Set(['dashboard', 'strategy', 'research', 'audience', 'radar', 'campaigns', 'history', 'brand', 'workspace']);
 
 export const LEGACY_ROUTE_MAP = {
   settings: 'workspace',
@@ -9,6 +9,7 @@ export const LEGACY_ROUTE_MAP = {
   audience: 'audience',
   radar: 'radar',
   campaigns: 'campaigns',
+  history: 'history',
   brand: 'brand',
   workspace: 'workspace',
   'sign-in': 'sign-in',
@@ -30,7 +31,7 @@ export function isProtectedRoute(route) {
 
 export function decideAuthRoute(route, session, user = session?.user || null) {
   const requested = LEGACY_ROUTE_MAP[route] || 'landing';
-  if (!session) return isProtectedRoute(requested) ? { route: 'landing', redirectTo: requested } : { route: requested };
+  if (!session) return isProtectedRoute(requested) ? { route: 'sign-in', redirectTo: requested } : { route: requested };
   if (!isVerifiedUser(user)) {
     return requested === 'verify-email' ? { route: 'verify-email' } : { route: 'verify-email', redirectTo: requested };
   }

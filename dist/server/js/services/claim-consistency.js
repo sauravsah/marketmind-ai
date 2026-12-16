@@ -44,6 +44,14 @@ const USAGE_EVIDENCE_PATTERN = /\b(?:redeemed|(?:shoppers|customers|users|member
 const AWARENESS_CLAIM_PATTERN = /\b(?:consumers?|shoppers?|users?|buyers?|customers?|audiences?|people|they)\s+(?:are\s+|were\s+)?aware of\b/i;
 const AWARENESS_EVIDENCE_PATTERN = /\b(?:aware|familiar with|recogni[sz]e[sd]?|heard of|recall)\b/i;
 
+// Pilot regression: content/offer existence cannot establish readership or usage.
+// Narrow demotions only; this is not a general claim-support verifier.
+const GUIDE_READING_CLAIM = /\b(?:consult|read|use|follow)(?:s|ed|ing)?\s+(?:\w+\s+){0,3}guides?\b/i;
+const SERVICE_USAGE_CLAIM = /\b(?:businesses|buyers|retailers|importers)\s+(?:source|import|buy|purchase)(?:s|d)?\b/i;
+const GUIDE_OFFER_TEXT = /\b(?:guide|learn about|how to)\b/i;
+const SERVICE_OFFER_TEXT = /\b(?:we help|help .{0,50}(?:source|import)|services?|connects? .{0,60}brands)\b/i;
+const REPORTED_BEHAVIOR = /\b(?:survey|interviews?|respondents?|reported|participants?|customers? (?:have|who)|buyers (?:have|who)|importers (?:have|who)|I (?:have |consulted|read|used|imported|purchased))\b/i;
+
 const OFFER_PATTERN = /\b\d{1,2}\s?%\s*(?:off|discount)\b|\bsave\s?\d{1,2}\s?%|\bsavings\b|\bdiscounts?\b|\bpromo(?:tion|tional|tions)?\b|\bcoupons?\b|\bvouchers?\b|\bfree (?:shipping|delivery|returns?|exchanges?|trials?)\b|\boffer\b|\bdeals?\b/i;
 const GLOBAL_MARKET_PATTERN = /\b(global(?:ly)?|worldwide|international(?:ly)?|all (?:markets|countries|regions))\b/i;
 // Text-bearing copy/instruction fields checked for existence-framed offer
@@ -224,6 +232,21 @@ function reviewClaim(field, claim, sources, now, adjustments, flags, context = {
       adjustments.push({ field, from: 'observed', to: 'inferred', reason: 'behavior-inferred-from-offer', detail: 'offer existence is not observed redemption' });
       claim.evidenceType = 'inferred';
     }
+    if (claim.evidenceType === 'observed' && /^observedBehaviors\[/.test(field)) {
+      const cited = (sources || []).filter(source => (claim.sourceIds || []).includes(source.id));
+      const contentOnly = (pattern) => cited.length && cited.every(source => {
+        const text = normalizeForMatch(`${source.title || ''} ${source.snippet || ''}`);
+        return pattern.test(text) && !REPORTED_BEHAVIOR.test(text);
+      });
+      const reason = GUIDE_READING_CLAIM.test(statement) && contentOnly(GUIDE_OFFER_TEXT)
+        ? 'readership-inferred-from-guide'
+        : SERVICE_USAGE_CLAIM.test(statement) && contentOnly(SERVICE_OFFER_TEXT)
+          ? 'usage-inferred-from-service' : '';
+      if (reason) {
+        adjustments.push({ field, from: 'observed', to: 'inferred', reason, detail: 'a guide or service offer does not establish audience behavior' });
+        claim.evidenceType = 'inferred';
+      }
+    }
     if (claim.evidenceType === 'observed' && AWARENESS_CLAIM_PATTERN.test(statement) && !AWARENESS_EVIDENCE_PATTERN.test(excerpts)) {
       adjustments.push({ field, from: 'observed', to: 'inferred', reason: 'awareness-inferred-from-content', detail: 'content existence is not observed awareness' });
       claim.evidenceType = 'inferred';
@@ -399,12 +422,36 @@ export function applyOpportunityConsistency(radar, sources = [], now = new Date(
 // Applies the same floor to generated research. The summary is flag-only copy
 // checked against the full source set (its sentences carry no citations of
 // their own); signals are dated facts and stay untouched.
+// Summary sentences have no structured citations. For temporal checks, do not
+// borrow dates from the whole market source set. Require the same event kind
+// and at least two shared context words in the source title/date sentence.
+const EVENT_KIND = /\b(expo|conference|summit|festival|exhibition|launch|release|rollout)\b/gi;
+function eventMatchText(value) { return normalizeForMatch(value).toLowerCase().replace(/\btrade shows?\b/g, 'expo'); }
+const TEMPORAL_STOP = new Set(['the', 'and', 'for', 'with', 'from', 'this', 'that', 'such', 'industry', 'upcoming', 'events', 'event', 'provide', 'opportunities', 'networking', 'will', 'past', 'now', 'beauty']);
+function temporalSummarySources(statement, sources) {
+  const kinds = (eventMatchText(statement).match(EVENT_KIND) || []);
+  if (!kinds.length) return [];
+  const words = new Set((eventMatchText(statement).match(/[a-z]{3,}/g) || []).filter(word => !TEMPORAL_STOP.has(word)));
+  return (sources || []).flatMap(source => {
+    const sentences = sentenceList(normalizeForMatch(source.snippet || '')).filter(sentence => {
+      const text = eventMatchText(`${source.title || ''} ${sentence}`);
+      const tokens = new Set(text.match(/[a-z]{3,}/g) || []);
+      return kinds.some(kind => tokens.has(kind)) && [...words].filter(word => tokens.has(word)).length >= 2;
+    });
+    return sentences.length ? [{ ...source, snippet: sentences.join(' ') }] : [];
+  });
+}
+
 export function applyResearchConsistency(research, sources = [], now = new Date(), context = {}) {
   if (!research || typeof research !== 'object') return research;
   const adjustments = [];
   const flags = [];
   if (typeof research.researchSummary === 'string' && research.researchSummary.trim()) {
-    reviewClaim('researchSummary', { statement: research.researchSummary, sourceIds: (sources || []).map((source) => source.id) }, sources, now, adjustments, flags, context);
+    // A future forecast in one sentence must not excuse a past event in another.
+    for (const statement of sentenceList(research.researchSummary)) {
+      const temporalSources = temporalSummarySources(statement, sources);
+      reviewClaim('researchSummary', { statement, sourceIds: temporalSources.map(source => source.id) }, temporalSources, now, adjustments, flags, context);
+    }
     reviewAttribution('researchSummary', research.researchSummary, sources, now, flags);
   }
   research.meta = { ...(research.meta || {}) };

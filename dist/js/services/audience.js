@@ -1,3 +1,4 @@
+import { assertResearchReadyForAnalysis } from '../research-readiness.js';
 import { synthesizeAudience } from './ai.js';
 import { createEmptyAudienceProfile } from '../models.js';
 import { validateAudienceEvidence as validateItemEvidence } from '../prompts/audience.js';
@@ -85,10 +86,16 @@ export function validateAudienceProfile(candidate, sources = [], options = {}) {
   const sourceIds = sources.map((source) => source.id).filter(Boolean);
   profile.summary = clean(candidate?.summary);
   profile.segments = normalizeCollection(candidate?.segments, sourceIds, '', 'segments');
-  profile.observedBehaviors = normalizeCollection(candidate?.observedBehaviors, sourceIds, 'observed', 'observedBehaviors');
+  profile.observedBehaviors = normalizeCollection(candidate?.observedBehaviors, sourceIds, '', 'observedBehaviors');
   for (const key of ITEM_KEYS.filter((itemKey) => !['segments', 'observedBehaviors', 'hypotheses', 'uncertainties'].includes(itemKey))) profile[key] = normalizeCollection(candidate?.[key], sourceIds, '', key);
   profile.hypotheses = normalizeCollection(candidate?.hypotheses, sourceIds, 'hypothesis', 'hypotheses');
   profile.uncertainties = normalizeCollection(candidate?.uncertainties, sourceIds, 'unknown', 'uncertainties');
+  if (options.research?.evidenceAudit) {
+    for (const key of ITEM_KEYS) for (const item of profile[key]) {
+      if (item.evidenceType === 'observed') { item.evidenceType = 'inferred'; item.confidence = 'low'; item.reviewNote = 'The packet has not verified that reported behavior belongs to the target buyers; review this inference.'; }
+    }
+    if (options.research.evidenceAudit.audienceEvidence === 'insufficient') profile.uncertainties.push(ensureAudienceClaimMetadata({ statement: 'The research packet did not establish reported behavior by the target buyers. Company offers and category context do not fill this gap.', evidenceType: 'unknown', sourceIds: [], confidence: 'low', validationMethod: 'Review target-buyer interviews or survey evidence before approving behavior claims.' }, 'uncertainties'));
+  }
   profile.evidenceCoverage = calculateEvidenceCoverage(options.research || null, profile);
   return profile;
 }
@@ -102,7 +109,7 @@ export function calculateEvidenceCoverage(research, profile) {
   const withReview = (coverage) => ({ ...coverage, reviewedCount: review.reviewedCount, reviewCoveragePercent: review.reviewCoveragePercent, radarReadyCount: review.radarReadyCount });
   if (!sourceCount || !research?.meta?.researchedAt) return withReview({ level: 'limited', reason: 'Based primarily on strategy context and general reasoning, not live market evidence.', sourceCount, coveredInsightCount: mappedInsightCount });
   const ratio = claimCount ? mappedInsightCount / claimCount : 0;
-  if (sourceCount >= 5 && ratio >= 0.7) return withReview({ level: 'strong', reason: 'Most evidence-backed audience claims are mapped to current research sources.', sourceCount, coveredInsightCount: mappedInsightCount });
+  if (sourceCount >= 5 && ratio >= 0.7) return withReview({ level: 'strong', reason: 'Most audience claims have mapped citations. Citation coverage does not verify that the sources support them.', sourceCount, coveredInsightCount: mappedInsightCount });
   if (mappedInsightCount) return withReview({ level: 'moderate', reason: 'Some audience claims are mapped to current research sources; hypotheses and unknowns remain.', sourceCount, coveredInsightCount: mappedInsightCount });
   return withReview({ level: 'limited', reason: 'Research is available, but it did not support a mapped audience claim.', sourceCount, coveredInsightCount: 0 });
 }
@@ -147,6 +154,7 @@ function unavailableProfile(context, research, warning) {
 }
 
 export async function analyzeAudience(context, configs = {}, options = {}) {
+  assertResearchReadyForAnalysis(context?.research);
   const onStage = options.onStage || (() => {});
   stage(onStage, 0);
   const evidence = prepareAudienceEvidence(context);
@@ -166,7 +174,8 @@ export async function analyzeAudience(context, configs = {}, options = {}) {
   }
 
   const callStats = {};
-  const synthesis = await synthesizeAudience({ ...context, research: context.research }, evidence.sources, configs.ai, { ...options, callStats });
+  const synthesisSources = context.research?.evidenceAudit?.packet || evidence.sources;
+  const synthesis = await synthesizeAudience({ ...context, research: context.research }, synthesisSources, configs.ai, { ...options, callStats });
   stage(onStage, 4);
   if (!synthesis.candidate) {
     const failed = unavailableProfile(context, context.research, synthesis.warning || 'Audience synthesis failed.');

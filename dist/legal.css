@@ -1,0 +1,23 @@
+/* Standalone styles for the static legal and 404 pages (no app JS). */
+:root { --bg: #101010; --surface: #171717; --border: #2d2d2d; --text: #f3f1ec; --muted: #b2afa8; --accent: #d1f36b; color-scheme: dark; }
+@media (prefers-color-scheme: light) { :root { --bg: #f6f5f0; --surface: #ffffff; --border: #dcdad2; --text: #1b1b18; --muted: #55534d; --accent: #4f6b12; color-scheme: light; } }
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 16px; line-height: 1.65; -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.skip-link { position: absolute; left: 12px; top: -48px; padding: 8px 12px; background: var(--accent); color: #13170a; border-radius: 6px; z-index: 10; }
+.skip-link:focus { top: 12px; }
+.legal-header, .legal-footer { max-width: 760px; margin: 0 auto; padding: 24px 20px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; }
+.legal-brand { color: var(--text); font-weight: 700; font-size: 18px; text-decoration: none; letter-spacing: -.02em; }
+.legal-header nav, .legal-footer nav { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; }
+main { max-width: 760px; margin: 0 auto; padding: 8px 20px 48px; }
+h1 { font-size: clamp(30px, 6vw, 44px); line-height: 1.1; letter-spacing: -.03em; margin: 24px 0 8px; }
+h2 { font-size: 21px; margin: 36px 0 8px; letter-spacing: -.01em; }
+p, li { color: var(--muted); }
+strong { color: var(--text); }
+.updated { font-family: 'DM Mono', ui-monospace, monospace; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+.card { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 16px 18px; margin: 18px 0; }
+.legal-footer { border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+.not-found { min-height: 60vh; display: flex; flex-direction: column; justify-content: center; }
+.button { display: inline-block; margin-top: 16px; padding: 12px 18px; border-radius: 8px; background: var(--accent); color: #13170a; font-weight: 600; text-decoration: none; }
