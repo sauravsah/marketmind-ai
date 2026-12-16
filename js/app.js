@@ -575,6 +575,7 @@ async function applyAuthState(session, user = session?.user || null) {
     const decision = decideAuthRoute(state.page, null);
     state.page = decision.route;
     state.auth.redirectTo = decision.redirectTo || state.auth.redirectTo || null;
+    if (state.page === 'sign-in' && state.auth.redirectTo) state.auth.feedback = { type: 'info', message: 'Sign in to open your workspace.' };
     if (window.location.hash !== `#${state.page}`) window.history.replaceState(null, '', `#${state.page}`);
     render();
     return;
@@ -2393,11 +2394,17 @@ function attachGlobalEvents() {
     await loadCloudWorkspace();
   });
   document.querySelectorAll('[data-auth-action="sign-out"]').forEach((element) => element.addEventListener('click', async () => {
+    // An explicit sign-out ends on the public home page, not on Sign in with
+    // a "return to the workspace" redirect.
+    const previousPage = state.page;
+    state.page = 'landing';
+    state.auth.redirectTo = null;
     try {
       const { error } = await authService.signOut();
       if (error) throw error;
       await applyAuthState(null, null);
     } catch (error) {
+      state.page = previousPage;
       showToast(authErrorMessage(error), 'error');
     }
   }));
