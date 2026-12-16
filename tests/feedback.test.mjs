@@ -18,3 +18,10 @@ test('feedback message length is capped', () => {
   assert.equal(result.ok, true);
   assert.equal(result.value.message.length, 1200);
 });
+
+test('feedbackId works with the platform crypto (regression: unbound randomUUID threw on Node)', async () => {
+  const { feedbackId } = await import('../server/feedback.mjs');
+  const id = feedbackId();
+  assert.match(id, /^[0-9a-f-]{36}$/i);
+  assert.equal(feedbackId(() => 'fixed-id'), 'fixed-id');
+});

@@ -22,6 +22,11 @@ export function normalizeFeedbackPayload(payload = {}) {
   return { ok: true, value: { category, message, route, clientTimestamp } };
 }
 
-export function feedbackId(randomUUID = globalThis.crypto?.randomUUID) {
-  return typeof randomUUID === 'function' ? randomUUID() : `feedback-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+// randomUUID must be called as a method of crypto: an unbound reference throws
+// "Value of this must be of type Crypto" on Node, which turned every feedback
+// submission into a 500.
+export function feedbackId(randomUUID) {
+  if (typeof randomUUID === 'function') return randomUUID();
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
+  return `feedback-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
