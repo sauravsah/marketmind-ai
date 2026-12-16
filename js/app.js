@@ -783,7 +783,7 @@ function renderShell(content) {
         <div class="journey-intro"><div class="eyebrow">YOUR JOURNEY</div><p>Move from a question to a clearer next move.</p></div>
         <div class="sidebar-bottom">
           <div class="sidebar-rule"></div>
-          <button class="sidebar-help" type="button" data-action="help">${icon('book', 16)} <span>Read the product guide</span></button>
+          <button class="sidebar-help" type="button" data-action="help">${icon('book', 16)} <span>Tour the example workspace</span></button>
           <div class="sidebar-footer"><span>MARKETMIND AI</span><span>v0.5</span></div>
         </div>
       </aside>
@@ -1076,7 +1076,14 @@ function researchEmptyPage() {
   return `<div class="research-empty page-entrance"><div class="research-empty-art">${icon('radar', 28)}<span></span><span></span><span></span></div><div class="eyebrow">MARKET INTELLIGENCE</div><h1>Start with a<br><em>strategy question.</em></h1><p>Research becomes useful when it has a real point of view. Create a strategy brief first, then MarketMind will search current signals around your brand, audience, category, and market.</p><button class="button button-primary" type="button" data-route="strategy">${icon('plus', 16)} Start a new strategy</button></div>`;
 }
 
+function researchNotRunPage(research) {
+  return `<div class="research-page page-entrance"><div class="page-header research-header"><div><div class="eyebrow">MARKET INTELLIGENCE · ${escapeHtml(capitalize(state.strategy.researchDepth || 'balanced'))} DEPTH</div><h1>Ready to research<br><em>this question.</em></h1><p>Your strategy brief is saved. Run market research to search current signals around it, or continue with a clearly labelled research-light audience model.</p></div><div class="research-header-actions"><button class="button button-secondary" type="button" data-route="strategy">Edit strategy</button><button class="button button-primary" type="button" data-action="refresh-research">${icon('radar', 16)} Run market research</button></div></div>${researchRunHistorySection(research)}${researchHistorySection()}</div>`;
+}
+
 function researchUnavailablePage(research) {
+  // Nothing has been attempted for this brief yet (for example the run was
+  // refused before it started): offer to run it instead of claiming an outage.
+  if (!(research.runs?.length) && !research.meta?.warnings?.length && !research.meta?.lastAttemptedAt) return researchNotRunPage(research);
   const warning = research.meta?.warnings?.[0] || 'Live research is unavailable.';
   return `<div class="research-page page-entrance"><div class="page-header research-header"><div><div class="eyebrow">MARKET INTELLIGENCE · ${escapeHtml(capitalize(state.strategy.researchDepth || 'balanced'))} DEPTH</div><h1>Here's what could<br><em>happen next.</em></h1><p>We have the strategy context. Live evidence is not available yet, so MarketMind will not invent market signals.</p></div><div class="research-header-actions"><button class="button button-secondary" type="button" data-route="strategy">Edit strategy</button><button class="button button-primary" type="button" data-route="audience">${icon('message', 16)} Understand audience</button></div></div><section class="research-unavailable"><div class="unavailable-icon">${icon('radar', 21)}</div><div><div class="eyebrow">LIVE RESEARCH UNAVAILABLE</div><h2>${escapeHtml(warning)}</h2><p>MarketMind could not connect to live market intelligence right now. You can still build a clearly labelled research-light audience model from the strategy context.</p><div class="unavailable-actions"><button class="text-button" type="button" data-route="workspace">Open workspace ${icon('arrow', 15)}</button><button class="text-button" type="button" data-route="audience">Proceed with limited context ${icon('arrow', 15)}</button></div></div></section>${researchRunHistorySection(research)}${researchHistorySection()}</div>`;
 }
@@ -1674,7 +1681,7 @@ async function startResearch() {
   const requestController = beginRequest('research');
   try {
     const response = await authenticatedFetch('/api/research/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace }) }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start the research service.'));
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start the research service.');
     if (!response.body) throw new Error('The research stream is unavailable right now. Try again shortly.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -1707,6 +1714,12 @@ async function startResearch() {
     showToast(researchNeedsReview(result) ? 'Research needs review. Downstream analysis is paused.' : result.sources?.length ? 'Research completed. Review the evidence trail.' : result.meta?.warnings?.[0] || 'Live market research is temporarily unavailable. Try again shortly.', result.sources?.length && !researchNeedsReview(result) ? 'success' : 'info');
   } catch (error) {
     if (isAbortError(error) || !isCurrentRequest(requestController)) return;
+    if (error?.refused) {
+      state.researchRun = null;
+      render();
+      notifyStageError(error, 'Market research could not start.');
+      return;
+    }
     const failed = createEmptyResearch();
     failed.meta = { ...failed.meta, depth: state.strategy.researchDepth || 'balanced', warnings: ['Live market research is temporarily unavailable. Try again shortly.'], providerStatus: 'failed' };
     state.strategy.research = appendResearchRun(state.strategy.research, failed, { preservePrevious: Boolean(state.strategy.research?.sources?.length || state.strategy.research?.meta?.researchedAt) });
@@ -1745,6 +1758,16 @@ function collectAudienceScope() {
   };
 }
 
+// The server refused the run before any provider work started (signed out,
+// no access, daily limit, paused). Not a research failure: nothing is
+// recorded in the strategy's run history.
+async function refusedRequestError(response, fallback) {
+  const error = new Error(await responseErrorMessage(response, fallback));
+  error.refused = true;
+  error.status = response.status;
+  return error;
+}
+
 async function responseErrorMessage(response, fallback) {
   let serverMessage = '';
   try {
@@ -1779,7 +1802,7 @@ async function startAudienceAnalysis() {
     const base = buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace });
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, audienceScope: scope, research: researchForStream(currentResearch()) };
     const response = await authenticatedFetch('/api/audience/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start the audience analysis service.'));
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start the audience analysis service.');
     if (!response.body) throw new Error('The audience analysis stream is unavailable right now. Refresh the page and try again.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -1853,7 +1876,7 @@ async function startOpportunityAnalysis(lens = selectedOpportunityLens()) {
     const base = buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace });
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, research: currentResearch(), audience: state.strategy.audienceInsights, previousOpportunities, intelligenceStatus: { research: readiness.researchStatus, audience: readiness.audienceStatus } };
     const response = await authenticatedFetch('/api/opportunities/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context, lens, variation }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start Opportunity Radar.'));
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start Opportunity Radar.');
     if (!response.body) throw new Error('The Opportunity Radar stream is unavailable right now. Try again shortly.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -1919,7 +1942,7 @@ async function startCampaignStrategy(section = 'all') {
     const existing = currentCampaignStrategy();
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, research: currentResearch(), audience: state.strategy.audienceInsights, opportunity, campaignStrategy: existing };
     const response = await authenticatedFetch('/api/campaign/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context, existing, section }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start Campaign Strategy Studio.'));
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start Campaign Strategy Studio.');
     if (!response.body) throw new Error('The Campaign Strategy stream is unavailable right now. Try again shortly.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -2308,6 +2331,9 @@ function attachGlobalEvents() {
   document.querySelectorAll('[data-route]').forEach((element) => element.addEventListener('click', (event) => { if (element.tagName === 'A') event.preventDefault(); document.body.classList.remove('menu-open'); if (element.dataset.newStrategy === 'true') state.strategy = createDefaultStrategy(); navigate(element.dataset.route); }));
   document.querySelectorAll('[data-action="open-menu"]').forEach((element) => element.addEventListener('click', () => document.body.classList.add('menu-open')));
   document.querySelectorAll('[data-action="close-menu"]').forEach((element) => element.addEventListener('click', () => document.body.classList.remove('menu-open')));
+  // The guide is the finished example workspace walkthrough: it starts no
+  // research and spends nothing, and it never touches the user's own data.
+  document.querySelectorAll('[data-action="help"]').forEach((element) => element.addEventListener('click', () => { document.body.classList.remove('menu-open'); openOnboarding('sample'); }));
   document.querySelectorAll('[data-action="open-feedback"]').forEach((element) => element.addEventListener('click', () => {
     state.betaFeedback = { open: true, sending: false, error: null };
     document.body.classList.remove('menu-open');
@@ -2340,7 +2366,7 @@ function attachGlobalEvents() {
         body: JSON.stringify({ category: data.get('category'), message: data.get('message'), route: window.location.hash, clientTimestamp: new Date().toISOString() }),
       });
       if (!storage.isCurrent(account)) return;
-      if (!response.ok) throw new Error(await responseErrorMessage(response, 'Feedback could not be sent. Try again shortly.'));
+      if (!response.ok) throw await refusedRequestError(response, 'Feedback could not be sent. Try again shortly.');
       state.betaFeedback = { open: false, sending: false, error: null };
       render();
       showToast('Thanks — your beta feedback was sent.', 'success');
@@ -2643,7 +2669,7 @@ function notifyStageError(error, fallback) {
 function showToast(message, type = 'info') {
   const region = document.querySelector('#toast-region');
   if (!region) return;
-  const toast = document.createElement('div'); toast.className = `toast ${type}`; toast.innerHTML = `${type === 'success' ? icon('check', 15) : icon('alert', 15)}<span>${escapeHtml(message)}</span>`; region.append(toast); window.setTimeout(() => toast.remove(), 3200);
+  const toast = document.createElement('div'); toast.className = `toast ${type}`; toast.innerHTML = `${type === 'success' ? icon('check', 15) : icon('alert', 15)}<span>${escapeHtml(message)}</span>`; region.append(toast); window.setTimeout(() => toast.remove(), type === 'error' ? 7000 : 3200);
 }
 
 window.addEventListener('hashchange', () => {

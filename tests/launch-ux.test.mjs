@@ -69,3 +69,18 @@ test('public-facing copy never tells visitors to configure Firebase', () => {
   assert.doesNotMatch(app, /Add the Firebase web configuration|Check the Firebase Firestore rules/);
   assert.doesNotMatch(authSource, /Add the Firebase web configuration/);
 });
+
+test('every data-action="help" control has a handler', () => {
+  if (/data-action="help"/.test(app)) assert.match(app, /querySelectorAll\('\[data-action="help"\]'\)\.forEach/);
+});
+
+test('a refused run (no access, daily limit, paused) is not recorded as a research failure', () => {
+  assert.equal((app.match(/throw await refusedRequestError\(response,/g) || []).length, 5);
+  assert.match(app, /if \(error\?\.refused\) \{\n      state\.researchRun = null;/);
+  assert.match(app, /type === 'error' \? 7000 : 3200/);
+});
+
+test('research page offers to run research when nothing has been attempted, instead of claiming an outage', () => {
+  assert.match(app, /if \(!\(research\.runs\?\.length\) && !research\.meta\?\.warnings\?\.length && !research\.meta\?\.lastAttemptedAt\) return researchNotRunPage\(research\);/);
+  assert.match(app, /function researchNotRunPage[\s\S]*data-action="refresh-research"/);
+});
