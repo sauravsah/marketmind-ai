@@ -55,3 +55,17 @@ test('static allowlist serves public files only', () => {
   for (const ok of ['/index.html', '/privacy.html', '/404.html', '/js/app.js', '/js/client/context.js', '/js/boot/analytics.js']) assert.equal(isPublicStaticPath(ok), true, ok);
   for (const blocked of ['/.env', '/.git/config', '/server/worker.mjs', '/functions/index.mjs', '/firebase/firestore.rules', '/tests/auth.test.mjs', '/package.json', '/js/../server.mjs', '/js/.hidden.js', '/README.md', '/dist/index.html']) assert.equal(isPublicStaticPath(blocked), false, blocked);
 });
+
+test('fonts are self-hosted: no Google Fonts in the CSP or any page', async () => {
+  assert.doesNotMatch(CONTENT_SECURITY_POLICY, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+  assert.match(CONTENT_SECURITY_POLICY, /font-src 'self'(;|$)/);
+  for (const file of STATIC_FILES.filter((name) => /\.(html|css)$/.test(name))) {
+    assert.doesNotMatch(await readFile(file, 'utf8'), /fonts\.googleapis\.com|fonts\.gstatic\.com/, file);
+  }
+  for (const font of STATIC_FILES.filter((name) => name.startsWith('fonts/'))) {
+    assert.equal(isPublicStaticPath(`/${font}`), true, font);
+  }
+  assert.equal(isPublicStaticPath('/fonts/unlisted.woff2'), false);
+  const html = await readFile('index.html', 'utf8');
+  assert.ok(html.indexOf('/styles.css') > 0 && html.indexOf('/design.css') > html.indexOf('/styles.css'), 'design.css loads after styles.css');
+});
