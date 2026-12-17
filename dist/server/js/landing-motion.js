@@ -66,7 +66,9 @@ function createSphere(canvas, { tier, still, anchor }) {
     if (anchor) {
       const a = anchor.getBoundingClientRect();
       anchorX = clamp((a.left + a.width / 2 - rect.left) / width);
-      anchorY = clamp((a.top + a.height / 2 - rect.top) / height);
+      // v3 hero: the sphere rises behind the top edge of the product console.
+      const edge = anchor.querySelector('.lx-console') ? a.top + a.height * 0.08 : a.top + a.height / 2;
+      anchorY = clamp((edge - rect.top) / height);
     }
     if (!running) draw(0);
   }
@@ -76,9 +78,10 @@ function createSphere(canvas, { tier, still, anchor }) {
     tiltX += (targetX - tiltX) * 0.05; tiltY += (targetY - tiltY) * 0.05;
     ctx.clearRect(0, 0, width, height);
     const mobile = width < 760;
-    const cx = mobile ? width * anchorX : width * 0.72;
-    const cy = mobile ? height * anchorY : height * 0.5;
-    const r = mobile ? Math.min(width * 0.46, 210) : Math.min(width * 0.3, height * 0.42);
+    const anchored = Boolean(anchor);
+    const cx = anchored || mobile ? width * anchorX : width * 0.72;
+    const cy = anchored || mobile ? height * anchorY : height * 0.5;
+    const r = mobile ? Math.min(width * 0.46, 210) : anchored ? Math.min(width * 0.3, 400) : Math.min(width * 0.3, height * 0.42);
     const cosR = Math.cos(rotation + tiltY * 0.6); const sinR = Math.sin(rotation + tiltY * 0.6);
     const tilt = -0.35 + tiltX * 0.35; const cosT = Math.cos(tilt); const sinT = Math.sin(tilt);
     const projected = new Array(count);
@@ -234,7 +237,7 @@ export function mountLanding(root) {
     if (y < vh * 1.2) {
       const h = clamp(y / vh);
       heroCopy?.style.setProperty('--hy', h.toFixed(3));
-      heroStage?.style.setProperty('--hy', h.toFixed(3));
+      heroStage?.style.setProperty('--hy', (heroStage.querySelector('.lx-console') ? clamp(y / (vh * 0.55)) : h).toFixed(3));
     }
     if (ticker) {
       const rect = ticker.getBoundingClientRect();
@@ -294,7 +297,7 @@ export function mountLanding(root) {
     root.classList.add('has-pointer');
 
     root.querySelectorAll('[data-tilt]').forEach((element) => {
-      const strength = element.classList.contains('lx-device') ? 4 : element.matches('[data-hero-stage]') ? 10 : 6;
+      const strength = element.classList.contains('lx-device') || element.classList.contains('lx-console') ? 4 : element.matches('[data-hero-stage]') ? 10 : 6;
       on(element, 'pointermove', (event) => {
         const rect = element.getBoundingClientRect();
         const px = (event.clientX - rect.left) / rect.width; const py = (event.clientY - rect.top) / rect.height;

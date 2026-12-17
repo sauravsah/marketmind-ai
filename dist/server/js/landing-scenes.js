@@ -82,10 +82,10 @@ function campaignScene() {
 
 export function howItWorksMarkup() {
   return `<section class="lx-how" id="how-it-works" aria-labelledby="lx-how-title">
-    <div class="lx-section-head" data-reveal><div class="lx-eyebrow"><i></i>How MarketMind works</div><h2 id="lx-how-title">One question.<br><span class="lx-grad">Five connected moves.</span></h2><p>Scroll through a run of the example workspace. Each stage hands richer context to the next, and evidence labels travel with every claim.</p></div>
+    <div class="lx-vhead lx-vhead-center" data-reveal><div class="lx-eyebrow"><i></i>How it works</div><h2 id="lx-how-title">One question. <span class="lx-grad">Five moves.</span></h2></div>
     <div class="lx-how-track" data-how-track>
       <div class="lx-how-sticky" data-how-sticky data-stage="0">
-        <ol class="lx-steps">${HOW_STAGES.map((stage, i) => `<li class="lx-step-item" data-step="${i}"><button type="button" data-step-jump="${i}" aria-label="Show stage ${stage.number}: ${stage.title}"><span class="lx-step-num">${stage.number}</span><span class="lx-step-copy"><strong>${stage.title}</strong><em>${stage.lead}</em><span class="lx-step-detail">${stage.detail}</span></span><span class="lx-step-bar" aria-hidden="true"><i></i></span></button></li>`).join('')}</ol>
+        <ol class="lx-steps">${HOW_STAGES.map((stage, i) => `<li class="lx-step-item" data-step="${i}"><button type="button" data-step-jump="${i}" aria-label="Show stage ${stage.number}: ${stage.title}"><span class="lx-step-num">${stage.number}</span><span class="lx-step-copy"><strong>${stage.title}</strong><em>${stage.lead}</em></span><span class="lx-step-bar" aria-hidden="true"><i></i></span></button></li>`).join('')}</ol>
         <div class="lx-device-wrap">
           <div class="lx-device" data-tilt>
             <div class="lx-device-top"><span class="lx-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>MARKETMIND / EXAMPLE WORKSPACE</span><span class="lx-sample-tag">Fixed example data · not live research</span></div>
