@@ -254,7 +254,7 @@ function sanitizeProductCopy(markup) {
     .replaceAll('No creative territories are available yet. Regenerate this section when an AI provider is connected.', 'No creative territories are available yet. Try again when strategy generation is available.');
 }
 
-const CONTACT_URL = 'https://github.com/sauravsah/marketmind-ai/issues';
+const CONTACT_URL = 'mailto:sauravsahbrj@gmail.com';
 
 function legalLinks() {
   return `<nav class="public-footer-links" aria-label="Legal"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="${CONTACT_URL}" target="_blank" rel="noopener">Contact</a></nav>`;
