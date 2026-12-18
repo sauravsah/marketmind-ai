@@ -79,7 +79,7 @@ function heroMarkup(icon) {
     <div class="v4-toast v4-toast-b" aria-hidden="true"><span class="v4-toast-icon v4-iris"></span><div><strong>${esc(top.name)}</strong><small><i></i>Top opening · 5/5 audience · example</small></div></div>
     <div class="v4-tabs" role="tablist" aria-label="MarketMind stages">${V4_TABS.map((tab, i) => `<button type="button" role="tab" class="v4-tab${i === 0 ? ' is-active' : ''}" data-v4-tab="${i}" aria-selected="${i === 0}"><em>0${i + 1}</em>${tab.name}<span class="v4-tab-fill"></span></button>`).join('')}</div>
   </div>
-  <div class="v4-window" id="how-it-works" data-reveal>
+  <div class="v4-window" id="how-it-works" data-v4-window>
     <div class="v4-window-bar"><span class="v4-dots3"><i></i><i></i><i></i></span><span class="v4-crumb">Stride · <b data-v4-crumb>${V4_TABS[0].name}</b></span><span class="v4-sample">Fixed example data · not live research</span></div>
     <div class="v4-window-body">
       <div class="v4-table-wrap" data-v4-table-wrap>${v4TableMarkup(0)}</div>
@@ -97,7 +97,7 @@ function heroMarkup(icon) {
 
 function sourcesMarkup() {
   const items = ['News', 'Category reports', 'Culture', 'Competitors', 'Technology', 'Events', 'Communities'];
-  return `<div class="v4-sources" data-reveal><p>Reads the signals that move markets</p><div class="v4-sources-row">${items.map((item, i) => `<span style="--i:${i}"><i></i>${item}</span>`).join('')}</div></div>`;
+  return `<div class="v4-sources" data-reveal><p>Reads the signals that move markets</p><div class="v4-marquee"><div class="v4-sources-row">${[...items, ...items].map((item, i) => `<span style="--i:${i % items.length}"${i >= items.length ? ' aria-hidden="true"' : ''}><i></i>${item}</span>`).join('')}</div></div></div>`;
 }
 
 function manifestoMarkup() {
@@ -106,7 +106,7 @@ function manifestoMarkup() {
     [['A', 1], ['trend', 1], ['thread.', 1], ['A', 1], ['rival’s', 1], ['post.', 1], ['A', 1], ['gut', 1], ['feel.', 1]],
     [['MarketMind', 0], ['starts', 0], ['with', 0], ['evidence,', 2], ['and', 0], ['says', 0], ['how', 0], ['sure', 2], ['it', 2], ['is.', 2]],
   ];
-  return `<section class="v4-manifesto" aria-label="Why MarketMind"><p class="v4-lit" data-lit>${lines.map((line) => line.map(([word, tone]) => `<span class="t${tone}">${word}</span>`).join(' ')).join('<br>')}</p></section>`;
+  return `<section class="v4-manifesto" aria-label="Why MarketMind" data-v4-manifesto><div class="v4-man-glow" aria-hidden="true"></div><p class="v4-lit" data-lit>${lines.map((line) => line.map(([word, tone]) => `<span class="t${tone}">${word}</span>`).join(' ')).join('<br>')}</p></section>`;
 }
 
 function featureRow({ key, pill, title, sub, visual, flip }) {
@@ -143,9 +143,9 @@ function featuresMarkup() {
 }
 
 function ctaMarkup(icon) {
-  return `<section class="v4-cta" aria-labelledby="v4-cta-title"><div class="v4-cta-stage" data-reveal><div class="v4-cta-orb" aria-hidden="true"></div><h2 id="v4-cta-title">Bring the question.<br><span class="v4-grad">Leave with direction.</span></h2><button class="button v4-btn-dark" type="button" data-route="sign-up" data-magnetic>Create your workspace ${icon('arrow', 16)}</button></div></section>`;
+  return `<section class="v4-cta" aria-labelledby="v4-cta-title"><div class="v4-cta-stage" data-reveal><div class="v4-cta-orb-wrap" aria-hidden="true"><div class="v4-cta-orb"></div><canvas class="v4-orb v4-cta-canvas" data-v4-orb2></canvas></div><h2 id="v4-cta-title">Bring the question.<br><span class="v4-grad">Leave with direction.</span></h2><button class="button v4-btn-dark" type="button" data-route="sign-up" data-magnetic>Create your workspace ${icon('arrow', 16)}</button></div></section>`;
 }
 
 export function landingV4Body(icon) {
-  return `${heroMarkup(icon)}${sourcesMarkup()}${manifestoMarkup()}${featuresMarkup()}${evidenceMarkup()}${ctaMarkup(icon)}`;
+  return `<div class="lx-glow" aria-hidden="true"></div>${heroMarkup(icon)}${sourcesMarkup()}${manifestoMarkup()}${featuresMarkup()}${evidenceMarkup()}${ctaMarkup(icon)}`;
 }

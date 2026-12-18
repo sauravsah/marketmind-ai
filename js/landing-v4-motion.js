@@ -47,7 +47,7 @@ void main(){
   float r=length(p);
   float px=2./min(uRes.x,uRes.y);
   float ang=atan(p.y,p.x)/6.2831853;
-  float glow=exp(-max(r-R,0.)*5.5)*.55*smoothstep(R-px,R+px*2.,r);
+  float glow=exp(-max(r-R,0.)*5.5)*.55*smoothstep(R-px,R+px*2.,r)*(1.-smoothstep(.8,.99,r));
   vec3 gcol=pal(ang+uTime*.05);
   if(r>R+px){gl_FragColor=vec4(gcol*glow,glow);return;}
   float z=sqrt(max(R*R-r*r,0.));
@@ -257,6 +257,43 @@ export function mountV4(root, { reduced, finePointer, tier }) {
   }
   cleanups.push(() => clearTimeout(timer));
   schedule();
+
+  // Closing orb: a second live orb that only runs while the CTA is on screen.
+  const orb2Canvas = root.querySelector('[data-v4-orb2]');
+  const orb2 = orb2Canvas ? createOrb(orb2Canvas, { still }) : null;
+  if (orb2) {
+    cleanups.push(() => orb2.destroy());
+    const io = new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !document.hidden) orb2.start(); else orb2.stop(); }, { threshold: 0 });
+    io.observe(orb2Canvas); cleanups.push(() => io.disconnect());
+    if (finePointer) on(window, 'pointermove', (event) => orb2.pointer((event.clientX / window.innerWidth) - 0.5, (event.clientY / window.innerHeight) - 0.5), { passive: true });
+  }
+
+  // Scroll choreography: the headline lifts away, the orb sinks and shrinks,
+  // the product window tilts up into place, the manifesto glow grows.
+  const manifesto = root.querySelector('[data-v4-manifesto]');
+  if (!reduced) {
+    let ticking = false;
+    const update = () => {
+      ticking = false;
+      const vh = window.innerHeight;
+      if (stage) {
+        const rect = stage.getBoundingClientRect();
+        if (rect.bottom > -vh) stage.style.setProperty('--sy', clamp(-rect.top / (rect.height * 0.75)).toFixed(4));
+      }
+      if (windowEl) {
+        const rect = windowEl.getBoundingClientRect();
+        if (rect.top < vh * 1.5 && rect.bottom > 0) windowEl.style.setProperty('--wt', clamp((vh * 1.02 - rect.top) / (vh * 0.62)).toFixed(4));
+      }
+      if (manifesto) {
+        const rect = manifesto.getBoundingClientRect();
+        if (rect.top < vh && rect.bottom > 0) manifesto.style.setProperty('--mp', clamp((vh * 0.9 - rect.top) / (rect.height + vh * 0.2)).toFixed(4));
+      }
+    };
+    const request = () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } };
+    on(window, 'scroll', request, { passive: true });
+    on(window, 'resize', request, { passive: true });
+    update();
+  }
 
   return () => cleanups.forEach((fn) => fn());
 }
