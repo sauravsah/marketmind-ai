@@ -776,7 +776,7 @@ function renderShell(content) {
             </summary>
             <div class="account-popover"><button type="button" data-route="history">${icon('grid', 15)} Strategy history</button><button type="button" data-route="workspace">${icon('settings', 15)} Workspace settings</button><button type="button" data-route="brand">${icon('message', 15)} Brand voice</button><button type="button" data-action="open-feedback">${icon('message', 15)} Send beta feedback</button><div class="account-popover-rule"></div><button type="button" data-auth-action="sign-out">${icon('arrow', 15)} Sign out</button></div>
           </details>
-        <div class="journey-intro"><div class="eyebrow">YOUR JOURNEY</div><p>Move from a question to a clearer next move.</p></div>
+        ${sidebarNav()}
         <div class="sidebar-bottom">
           <div class="sidebar-rule"></div>
           <button class="sidebar-help" type="button" data-action="help">${icon('book', 16)} <span>Tour the example workspace</span></button>
@@ -795,6 +795,24 @@ function renderShell(content) {
       <div id="toast-region" class="toast-region" aria-live="polite"></div>${deleteAccountModal()}${betaFeedbackModal()}${accessRequestModal()}${onboardingModal()}
     </div>`);
   attachGlobalEvents();
+}
+
+// Persistent sidebar navigation: the five stages with their live status,
+// plus the library pages. Locked stages explain why instead of hiding.
+function sidebarNav() {
+  const statuses = journeyState();
+  const link = (route, label, iconName, extra = '') => `<button class="side-link${state.page === route ? ' is-active' : ''}" type="button" data-route="${route}"${state.page === route ? ' aria-current="page"' : ''}>${icon(iconName, 15)}<span>${label}</span>${extra}</button>`;
+  const stages = JOURNEY_STAGES.map((stage, index) => {
+    const status = statuses[index] || {};
+    const active = state.page === stage.id;
+    const badge = status.needsReview ? `<em class="side-badge review" title="Needs review">${icon('clock', 11)}</em>` : status.complete ? `<em class="side-badge done" title="Complete">${icon('check', 11)}</em>` : status.unlocked ? '' : `<em class="side-badge locked" title="Locked">${icon('lock', 11)}</em>`;
+    return `<button class="side-link side-stage${active ? ' is-active' : ''}${status.unlocked ? '' : ' is-locked'}" type="button" data-route="${stage.id}" ${status.unlocked ? '' : 'disabled'}${active ? ' aria-current="page"' : ''}><span class="side-num">0${index + 1}</span><span>${stage.label}</span>${badge}</button>`;
+  }).join('');
+  return `<nav class="side-nav" aria-label="Workspace">
+    ${link('dashboard', 'Dashboard', 'grid')}
+    <div class="side-group"><div class="eyebrow">Your journey</div>${stages}</div>
+    <div class="side-group"><div class="eyebrow">Library</div>${link('history', 'Strategy history', 'clock')}${link('brand', 'Brand voice', 'message')}${link('workspace', 'Workspace settings', 'settings')}</div>
+  </nav>`;
 }
 
 function pageLabel(page) {
@@ -2246,12 +2264,25 @@ function attachOnboardingEvents() {
   }));
 }
 
+// Keep the address bar on the page actually shown, so a refresh, a shared
+// link or the back button lands where the user is (e.g. after sign-in sends
+// a deep link back to the workspace).
+function syncHashToPage() {
+  const hash = window.location.hash.slice(1);
+  if (!state.page || hash === state.page) return;
+  if (['how-it-works', 'capabilities', 'evidence'].includes(hash)) return;
+  if (state.page === 'landing' && !hash) return;
+  if (/[?&=]/.test(hash)) return;
+  window.history.replaceState(null, '', `#${state.page}`);
+}
+
 function render() {
   teardownLandingMotion();
   if (state.auth.status === 'loading') {
     root.innerHTML = loadingPage();
     return;
   }
+  syncHashToPage();
   if (!state.auth.session || !isVerifiedUser(state.auth.user)) {
     if (state.auth.status === 'signed-in-unverified') state.page = 'verify-email';
     if (!PUBLIC_ROUTES.has(state.page)) state.page = state.auth.session ? 'verify-email' : 'landing';
