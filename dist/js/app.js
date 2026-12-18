@@ -23,8 +23,7 @@ import { storage } from './storage.js';
 import { collectStrategyBrief } from './strategy-brief.js';
 import { authService, authErrorMessage, authenticatedFetch, describeEmailActionError, emailActionParams, getRuntimeAccess } from './auth.js';
 import { signUpAccessNote } from './client/access-copy.js';
-import { howItWorksMarkup } from './landing-scenes.js';
-import { capabilitiesMarkup, evidenceMarkup, heroConsoleMarkup } from './landing-visuals.js';
+import { landingV4Body } from './landing-v4.js';
 import { createWorkspaceRepository, summarizeMigration } from './repository.js';
 import { decideAuthRoute, isProtectedRoute, isVerifiedUser, routeFromHash as mapHashRoute, PUBLIC_ROUTES } from './auth-routes.js';
 import {
@@ -255,7 +254,7 @@ function sanitizeProductCopy(markup) {
     .replaceAll('No creative territories are available yet. Regenerate this section when an AI provider is connected.', 'No creative territories are available yet. Try again when strategy generation is available.');
 }
 
-const CONTACT_URL = 'https://github.com/sauravsah/marketmind-ai/issues';
+const CONTACT_URL = 'mailto:sauravsahbrj@gmail.com';
 
 function legalLinks() {
   return `<nav class="public-footer-links" aria-label="Legal"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="${CONTACT_URL}" target="_blank" rel="noopener">Contact</a></nav>`;
@@ -270,20 +269,8 @@ function publicHeader() {
   return `<header class="public-header lx-header" data-lx-header><a class="public-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a><nav class="public-nav" aria-label="Public navigation">${links}</nav><div class="public-actions"><div class="public-theme-toggle">${themeToggleMarkup()}</div><button class="button button-ghost" type="button" data-route="sign-in">Sign in</button><button class="button button-primary" type="button" data-route="sign-up" data-magnetic>Get started ${icon('arrow', 15)}</button></div><button class="public-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="public-mobile-nav" data-action="toggle-public-nav"><span></span><span></span><span></span></button><div class="public-nav-panel" id="public-mobile-nav" aria-label="Mobile navigation">${links}<button class="button button-ghost" type="button" data-route="sign-in">Sign in</button></div></header>`;
 }
 
-const LANDING_TICKER = ['Strategy brief', 'Sourced signals', 'Freshness', 'Contradictions', 'Audience claims', 'Observed', 'Inferred', 'Hypothesis', 'Unknown', 'Opportunity radar', 'Brand fit', 'Timing', 'Campaign direction'];
-
 function landingPage() {
-  const headline = ['Know', 'what’s', 'changing.'];
-  const accent = ['Decide', 'what’s', 'next.'];
-  const word = (text, i) => `<span class="lx-word" style="--i:${i}"><span>${text}</span></span>`;
-  return `<div class="public-page landing-page lx lx3"><a class="skip-link" href="#main-content" data-skip-link>Skip to content</a><div class="lx-progress" aria-hidden="true"><span></span></div><div class="lx-glow" aria-hidden="true"></div><div class="lx-grain" aria-hidden="true"></div>${publicHeader()}<main id="main-content" tabindex="-1">
-<section class="lx-hero lx-hero3" data-lx-hero><div class="lx-hero-bg" aria-hidden="true"><div class="lx-aurora a1"></div><div class="lx-aurora a2"></div><div class="lx-aurora a3"></div><div class="lx-horizon"></div><div class="lx-floor"></div><canvas class="lx-canvas" data-lx-canvas></canvas><div class="lx-noise"></div></div><div class="lx-hero-inner"><div class="lx-hero-copy"><div class="lx-pill"><span class="status-pulse"></span>Marketing intelligence</div><h1 class="lx-title"><span class="lx-line">${headline.map(word).join(' ')}</span> <span class="lx-line lx-grad">${accent.map((w, i) => word(w, i + headline.length)).join(' ')}</span></h1><p class="lx-hero-sub">From a sharp question to an evidence-aware direction.</p><div class="lx-hero-actions"><button class="button button-primary button-large" type="button" data-route="sign-up" data-magnetic>Start free ${icon('arrow', 17)}</button><button class="button button-glass button-large" type="button" data-scroll-to="how-it-works">See it run</button></div></div>${heroConsoleMarkup()}</div></section>
-<div class="lx-ticker" aria-hidden="true"><div class="lx-ticker-row" data-ticker>${[...LANDING_TICKER, ...LANDING_TICKER].map((item, i) => `<span class="t${i % 4}">${item}</span>`).join('')}</div></div>
-${howItWorksMarkup()}
-${capabilitiesMarkup()}
-${evidenceMarkup()}
-<section class="lx-cta" aria-labelledby="lx-cta-title"><div class="lx-cta-orb" aria-hidden="true"></div><div class="lx-cta-rings" aria-hidden="true"><i></i><i></i><i></i></div><div class="lx-cta-inner" data-reveal><h2 id="lx-cta-title">Bring the question.<br><span class="lx-grad">Leave with direction.</span></h2><button class="button button-primary button-large" type="button" data-route="sign-up" data-magnetic>Create your workspace ${icon('arrow', 17)}</button></div></section>
-</main><footer class="public-footer lx-footer"><span class="lx-footer-brand">MarketMind AI</span><span>Marketing intelligence for what comes next.</span><span>© ${new Date().getFullYear()}</span>${legalLinks()}</footer></div>`;
+  return `<div class="public-page landing-page lx lx4"><a class="skip-link" href="#main-content" data-skip-link>Skip to content</a><div class="lx-progress" aria-hidden="true"><span></span></div><div class="lx-grain" aria-hidden="true"></div>${publicHeader()}<main id="main-content" tabindex="-1">${landingV4Body(icon)}</main><footer class="public-footer lx-footer"><span class="lx-footer-brand">MarketMind AI</span><span>Marketing intelligence for what comes next.</span><span>© ${new Date().getFullYear()}</span>${legalLinks()}</footer></div>`;
 }
 
 function authPage(route) {
@@ -789,7 +776,7 @@ function renderShell(content) {
             </summary>
             <div class="account-popover"><button type="button" data-route="history">${icon('grid', 15)} Strategy history</button><button type="button" data-route="workspace">${icon('settings', 15)} Workspace settings</button><button type="button" data-route="brand">${icon('message', 15)} Brand voice</button><button type="button" data-action="open-feedback">${icon('message', 15)} Send beta feedback</button><div class="account-popover-rule"></div><button type="button" data-auth-action="sign-out">${icon('arrow', 15)} Sign out</button></div>
           </details>
-        <div class="journey-intro"><div class="eyebrow">YOUR JOURNEY</div><p>Move from a question to a clearer next move.</p></div>
+        ${sidebarNav()}
         <div class="sidebar-bottom">
           <div class="sidebar-rule"></div>
           <button class="sidebar-help" type="button" data-action="help">${icon('book', 16)} <span>Tour the example workspace</span></button>
@@ -808,6 +795,24 @@ function renderShell(content) {
       <div id="toast-region" class="toast-region" aria-live="polite"></div>${deleteAccountModal()}${betaFeedbackModal()}${accessRequestModal()}${onboardingModal()}
     </div>`);
   attachGlobalEvents();
+}
+
+// Persistent sidebar navigation: the five stages with their live status,
+// plus the library pages. Locked stages explain why instead of hiding.
+function sidebarNav() {
+  const statuses = journeyState();
+  const link = (route, label, iconName, extra = '') => `<button class="side-link${state.page === route ? ' is-active' : ''}" type="button" data-route="${route}"${state.page === route ? ' aria-current="page"' : ''}>${icon(iconName, 15)}<span>${label}</span>${extra}</button>`;
+  const stages = JOURNEY_STAGES.map((stage, index) => {
+    const status = statuses[index] || {};
+    const active = state.page === stage.id;
+    const badge = status.needsReview ? `<em class="side-badge review" title="Needs review">${icon('clock', 11)}</em>` : status.complete ? `<em class="side-badge done" title="Complete">${icon('check', 11)}</em>` : status.unlocked ? '' : `<em class="side-badge locked" title="Locked">${icon('lock', 11)}</em>`;
+    return `<button class="side-link side-stage${active ? ' is-active' : ''}${status.unlocked ? '' : ' is-locked'}" type="button" data-route="${stage.id}" ${status.unlocked ? '' : 'disabled'}${active ? ' aria-current="page"' : ''}><span class="side-num">0${index + 1}</span><span>${stage.label}</span>${badge}</button>`;
+  }).join('');
+  return `<nav class="side-nav" aria-label="Workspace">
+    ${link('dashboard', 'Dashboard', 'grid')}
+    <div class="side-group"><div class="eyebrow">Your journey</div>${stages}</div>
+    <div class="side-group"><div class="eyebrow">Library</div>${link('history', 'Strategy history', 'clock')}${link('brand', 'Brand voice', 'message')}${link('workspace', 'Workspace settings', 'settings')}</div>
+  </nav>`;
 }
 
 function pageLabel(page) {
@@ -2259,12 +2264,25 @@ function attachOnboardingEvents() {
   }));
 }
 
+// Keep the address bar on the page actually shown, so a refresh, a shared
+// link or the back button lands where the user is (e.g. after sign-in sends
+// a deep link back to the workspace).
+function syncHashToPage() {
+  const hash = window.location.hash.slice(1);
+  if (!state.page || hash === state.page) return;
+  if (['how-it-works', 'capabilities', 'evidence'].includes(hash)) return;
+  if (state.page === 'landing' && !hash) return;
+  if (/[?&=]/.test(hash)) return;
+  window.history.replaceState(null, '', `#${state.page}`);
+}
+
 function render() {
   teardownLandingMotion();
   if (state.auth.status === 'loading') {
     root.innerHTML = loadingPage();
     return;
   }
+  syncHashToPage();
   if (!state.auth.session || !isVerifiedUser(state.auth.user)) {
     if (state.auth.status === 'signed-in-unverified') state.page = 'verify-email';
     if (!PUBLIC_ROUTES.has(state.page)) state.page = state.auth.session ? 'verify-email' : 'landing';

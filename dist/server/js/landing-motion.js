@@ -162,6 +162,8 @@ function createSphere(canvas, { tier, still, anchor }) {
   };
 }
 
+import { mountV4 } from './landing-v4-motion.js';
+
 export function mountLanding(root) {
   const cleanups = [];
   const on = (target, type, handler, options) => { target.addEventListener(type, handler, options); cleanups.push(() => target.removeEventListener(type, handler, options)); };
@@ -185,6 +187,8 @@ export function mountLanding(root) {
     const span = track.offsetHeight - window.innerHeight;
     window.scrollTo({ top: top + span * ((index + 0.55) / 5), behavior: 'smooth' });
   }));
+
+  if (root.classList.contains('lx4')) cleanups.push(mountV4(root, { reduced, finePointer, tier }));
 
   if (reduced) {
     root.querySelectorAll('[data-reveal]').forEach((element) => element.classList.add('is-in'));
@@ -210,7 +214,7 @@ export function mountLanding(root) {
       if (entry.target === hero) { if (entry.isIntersecting && !document.hidden) sphere?.start(); else sphere?.stop(); }
     });
   }, { threshold: 0 });
-  [hero, ...root.querySelectorAll('.lx-card, .lx-how')].filter(Boolean).forEach((element) => liveObserver.observe(element));
+  [hero, ...root.querySelectorAll('.lx-card, .lx-how, .v4-panel, .v4-stage, .v4-window')].filter(Boolean).forEach((element) => liveObserver.observe(element));
   cleanups.push(() => liveObserver.disconnect());
   on(document, 'visibilitychange', () => { if (document.hidden) sphere?.stop(); else if (hero?.classList.contains('is-live')) sphere?.start(); });
 
