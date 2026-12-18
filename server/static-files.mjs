@@ -20,6 +20,12 @@ export const STATIC_FILES = [
   'robots.txt',
   'sitemap.xml',
   'site.webmanifest',
+  'img/3d-bulb.webp',
+  'img/3d-chart.webp',
+  'img/3d-chat.webp',
+  'img/3d-magnifier.webp',
+  'img/3d-megaphone.webp',
+  'img/3d-target.webp',
 ];
 
 export function isPublicStaticPath(pathname = '') {

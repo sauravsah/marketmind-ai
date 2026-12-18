@@ -73,6 +73,7 @@ function heroMarkup(icon) {
     <div class="v4-orb-wrap" aria-hidden="true">
       <div class="v4-orb-fallback"></div>
       <canvas class="v4-orb" data-v4-orb></canvas>
+      <div class="v4-orbit" data-v4-orbit>${['megaphone', 'chart', 'target', 'magnifier', 'chat', 'bulb'].map((name, i) => `<img class="v4-sat" src="img/3d-${name}.webp" alt="" width="140" height="140" decoding="async" style="--k:${i}">`).join('')}</div>
       <div class="v4-orb-shadow"></div>
     </div>
     <div class="v4-toast v4-toast-a" aria-hidden="true"><span class="v4-toast-icon v4-observed"></span><div><strong>${esc(signal.name.split(' ').slice(0, 6).join(' '))}…</strong><small><i></i>New signal · example</small></div></div>

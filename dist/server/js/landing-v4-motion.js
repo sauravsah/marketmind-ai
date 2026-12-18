@@ -187,6 +187,49 @@ function createDots(canvas, stage, orbWrap, { still, tier }) {
   };
 }
 
+
+// Six 3D marketing objects orbit the orb on a tilted ring: in front of it on
+// the near side, behind it on the far side, scattering as the hero scrolls.
+function createOrbit(container, wrap, stage, { still }) {
+  const sats = [...container.querySelectorAll('.v4-sat')];
+  if (!sats.length) return null;
+  let raf = 0; let running = false; const start = performance.now();
+  let mx = 0; let my = 0; let tx = 0; let ty = 0;
+  const draw = (now) => {
+    const t = still ? 0 : (now - start) / 1000;
+    mx += (tx - mx) * 0.05; my += (ty - my) * 0.05;
+    const size = wrap.clientWidth;
+    const stageW = stage.clientWidth;
+    const sy = Number(stage.style.getPropertyValue('--sy')) || 0;
+    const spread = 1 + sy * 0.9;
+    const rx = Math.min(size * 0.98, stageW * 0.43) * spread;
+    const ry = size * (0.3 + my * 0.25) * spread;
+    const tilt = -0.22 + mx * 0.35;
+    sats.forEach((sat, i) => {
+      const a = t * 0.32 + (i / sats.length) * Math.PI * 2;
+      const depth = Math.sin(a);
+      const x = Math.cos(a) * rx;
+      const y = depth * ry + Math.cos(a) * rx * tilt + Math.sin(t * 1.3 + i) * 6;
+      const scale = 0.62 + 0.45 * ((depth + 1) / 2);
+      const front = depth > -0.05;
+      sat.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)}) rotate(${(Math.sin(t * 0.8 + i * 1.7) * 10).toFixed(1)}deg)`;
+      sat.style.zIndex = front ? '3' : '-1';
+      sat.style.opacity = String(Math.max(0, (front ? 1 : 0.55 + 0.4 * (depth + 1)) * (1 - sy * 1.1)).toFixed(3));
+      sat.style.filter = front ? 'drop-shadow(0 14px 18px rgba(40, 20, 120, .35))' : `blur(${(1.5 * -depth).toFixed(2)}px) saturate(.85)`;
+    });
+  };
+  const loop = (now) => { if (!running) return; draw(now); raf = requestAnimationFrame(loop); };
+  draw(performance.now());
+  container.classList.add('is-on');
+  return {
+    start() { if (running || still) return; running = true; raf = requestAnimationFrame(loop); },
+    stop() { running = false; cancelAnimationFrame(raf); },
+    pointer(x, y) { tx = x; ty = y; },
+    redraw() { draw(performance.now()); },
+    destroy() { running = false; cancelAnimationFrame(raf); },
+  };
+}
+
 export function mountV4(root, { reduced, finePointer, tier }) {
   const cleanups = [];
   const on = (target, type, handler, options) => { target.addEventListener(type, handler, options); cleanups.push(() => target.removeEventListener(type, handler, options)); };
@@ -197,11 +240,13 @@ export function mountV4(root, { reduced, finePointer, tier }) {
   const orb = orbCanvas ? createOrb(orbCanvas, { still }) : null;
   const dotsCanvas = root.querySelector('[data-v4-dots]');
   const dots = dotsCanvas && stage && orbWrap ? createDots(dotsCanvas, stage, orbWrap, { still, tier }) : null;
-  cleanups.push(() => orb?.destroy(), () => dots?.destroy());
+  const orbitEl = root.querySelector('[data-v4-orbit]');
+  const orbit = orbitEl && orbWrap && stage ? createOrbit(orbitEl, orbWrap, stage, { still }) : null;
+  cleanups.push(() => orb?.destroy(), () => dots?.destroy(), () => orbit?.destroy());
 
   // Run the canvases only while the stage is on screen and the tab is visible.
   let visible = true;
-  const sync = () => { if (visible && !document.hidden) { orb?.start(); dots?.start(); } else { orb?.stop(); dots?.stop(); } };
+  const sync = () => { if (visible && !document.hidden) { orb?.start(); dots?.start(); orbit?.start(); } else { orb?.stop(); dots?.stop(); orbit?.stop(); } };
   if (stage) {
     const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); }, { threshold: 0 });
     io.observe(stage); cleanups.push(() => io.disconnect());
@@ -215,6 +260,7 @@ export function mountV4(root, { reduced, finePointer, tier }) {
     on(window, 'pointermove', (event) => {
       orb?.pointer((event.clientX / window.innerWidth) - 0.5, (event.clientY / window.innerHeight) - 0.5);
       dots?.pointer(event.clientX, event.clientY);
+      orbit?.pointer((event.clientX / window.innerWidth) - 0.5, (event.clientY / window.innerHeight) - 0.5);
     }, { passive: true });
     on(stage, 'pointerleave', () => dots?.leave());
   }

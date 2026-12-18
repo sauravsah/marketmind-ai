@@ -1204,3 +1204,9 @@ h1 em, h2 em, .page-header h1 em, .auth-aside h2 em, .auth-form-card h1 em, .aut
   .v4-cta-orb-wrap { width: 130px; height: 130px; }
   .v4-marquee .v4-sources-row span { padding: 0 16px; }
 }
+
+/* v4.2: 3D marketing objects orbiting the orb */
+.v4-orbit { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+.v4-sat { position: absolute; left: 0; top: 0; width: clamp(64px, 7.6vw, 112px); height: auto; transform: translate(-50%, -50%); filter: drop-shadow(0 14px 18px rgba(40, 20, 120, .35)); will-change: transform, opacity; user-select: none; }
+.v4-orbit:not(.is-on) .v4-sat { opacity: 0; }
+@media (max-width: 640px) { .v4-sat { width: 46px; } }
