@@ -4,13 +4,13 @@
 //
 // The CSP allows exactly what the app loads: the Firebase web SDK from
 // gstatic, Firebase Auth / Firestore / token endpoints on googleapis.com,
-// Google Fonts, and the production-only analytics (GA4 and self-hosted Umami).
+// and the production-only analytics (GA4 and self-hosted Umami).
 // Inline scripts are not allowed; inline style attributes are.
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self' https://www.gstatic.com https://apis.google.com https://www.googletagmanager.com https://saurav-analytics.netlify.app",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
   "img-src 'self' data: https://www.googletagmanager.com https://*.google-analytics.com https://*.g.doubleclick.net https://www.google.com",
   "connect-src 'self' https://*.googleapis.com https://www.gstatic.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://*.g.doubleclick.net https://saurav-analytics.netlify.app",
   'frame-src https://*.firebaseapp.com https://*.web.app',

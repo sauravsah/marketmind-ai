@@ -23,6 +23,7 @@ import { storage } from './storage.js';
 import { collectStrategyBrief } from './strategy-brief.js';
 import { authService, authErrorMessage, authenticatedFetch, describeEmailActionError, emailActionParams, getRuntimeAccess } from './auth.js';
 import { signUpAccessNote } from './client/access-copy.js';
+import { landingV4Body } from './landing-v4.js';
 import { createWorkspaceRepository, summarizeMigration } from './repository.js';
 import { decideAuthRoute, isProtectedRoute, isVerifiedUser, routeFromHash as mapHashRoute, PUBLIC_ROUTES } from './auth-routes.js';
 import {
@@ -253,7 +254,7 @@ function sanitizeProductCopy(markup) {
     .replaceAll('No creative territories are available yet. Regenerate this section when an AI provider is connected.', 'No creative territories are available yet. Try again when strategy generation is available.');
 }
 
-const CONTACT_URL = 'https://github.com/sauravsah/marketmind-ai/issues';
+const CONTACT_URL = 'mailto:sauravsahbrj@gmail.com';
 
 function legalLinks() {
   return `<nav class="public-footer-links" aria-label="Legal"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="${CONTACT_URL}" target="_blank" rel="noopener">Contact</a></nav>`;
@@ -264,29 +265,12 @@ function loadingPage() {
 }
 
 function publicHeader() {
-  return `<header class="public-header"><a class="public-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a><nav class="public-nav" aria-label="Public navigation"><a href="#how-it-works">How it works</a><a href="#capabilities">Capabilities</a><a href="#evidence">Evidence philosophy</a></nav><button class="public-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="public-mobile-nav" data-action="toggle-public-nav"><span></span><span></span><span></span></button><div class="public-nav-panel" id="public-mobile-nav" aria-label="Mobile navigation"><a href="#how-it-works">How it works</a><a href="#capabilities">Capabilities</a><a href="#evidence">Evidence philosophy</a></div><div class="public-actions"><div class="public-theme-toggle">${themeToggleMarkup()}</div><button class="button button-ghost" type="button" data-route="sign-in">Sign in</button><button class="button button-primary" type="button" data-route="sign-up">Get started ${icon('arrow', 15)}</button></div></header>`;
-}
-
-function landingVisualMap() {
-  const stages = [
-    { number: '01', title: 'Strategy', detail: 'Frame the decision clearly.', output: 'A focused brief', icon: 'book', tone: 'green' },
-    { number: '02', title: 'Market', detail: 'See what is changing now.', output: 'A sourced signal set', icon: 'radar', tone: 'green' },
-    { number: '03', title: 'Audience', detail: 'Map people, tensions, and gaps.', output: 'An evidence-aware audience map', icon: 'message', tone: 'violet' },
-    { number: '04', title: 'Radar', detail: 'Compare openings worth exploring.', output: 'A ranked opportunity shortlist', icon: 'radar', tone: 'amber' },
-    { number: '05', title: 'Campaign', detail: 'Give the choice a strategic shape.', output: 'A grounded campaign direction', icon: 'layers', tone: 'green' },
-  ];
-  return `<section class="decision-map" id="workflow-map" aria-labelledby="decision-map-title"><div class="decision-map-heading"><div><div class="eyebrow">THE WHOLE SYSTEM AT A GLANCE</div><h2 id="decision-map-title">Five stages.<br><em>One clearer next move.</em></h2></div><p>Each stage hands a more useful piece of context to the next. The result is a connected path from an open question to a campaign direction your team can explain.</p></div><div class="decision-map-visual"><div class="decision-map-track" aria-hidden="true"></div><ol class="decision-map-nodes">${stages.map((stage, index) => `<li class="decision-map-node tone-${stage.tone}"><div class="decision-map-node-top"><span class="decision-map-number">${stage.number}</span><span class="decision-map-icon">${icon(stage.icon, 17)}</span></div><h3>${stage.title}</h3><p>${stage.detail}</p><span class="decision-map-output"><i></i>${stage.output}</span>${index < stages.length - 1 ? `<span class="decision-map-arrow" aria-hidden="true">${icon('arrow', 15)}</span>` : ''}</li>`).join('')}</ol></div><div class="decision-map-legend" aria-label="Evidence labels used in the workflow"><span><i class="evidence-dot observed"></i>Observed</span><span><i class="evidence-dot inferred"></i>Inferred</span><span><i class="evidence-dot hypothesis"></i>Hypothesis</span><span><i class="evidence-dot unknown"></i>Unknown</span><small>Evidence stays visible as the work moves forward.</small></div></section>`;
+  const links = '<a href="#how-it-works" data-scroll-to="how-it-works">How it works</a><a href="#capabilities" data-scroll-to="capabilities">Capabilities</a><a href="#evidence" data-scroll-to="evidence">Evidence</a>';
+  return `<header class="public-header lx-header" data-lx-header><a class="public-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a><nav class="public-nav" aria-label="Public navigation">${links}</nav><div class="public-actions"><div class="public-theme-toggle">${themeToggleMarkup()}</div><button class="button button-ghost" type="button" data-route="sign-in">Sign in</button><button class="button button-primary" type="button" data-route="sign-up" data-magnetic>Get started ${icon('arrow', 15)}</button></div><button class="public-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="public-mobile-nav" data-action="toggle-public-nav"><span></span><span></span><span></span></button><div class="public-nav-panel" id="public-mobile-nav" aria-label="Mobile navigation">${links}<button class="button button-ghost" type="button" data-route="sign-in">Sign in</button></div></header>`;
 }
 
 function landingPage() {
-  const stages = [
-    ['01', 'Strategy', 'Start with the decision, launch, or challenge you need to understand.'],
-    ['02', 'Market intelligence', 'Bring current market evidence and source context into the room.'],
-    ['03', 'Audience intelligence', 'Map motivations, barriers, behavior, and unknowns with humility.'],
-    ['04', 'Opportunity radar', 'Connect the strongest signals into opportunities worth exploring.'],
-    ['05', 'Campaign strategy', 'Turn a selected opportunity into a grounded campaign direction.'],
-  ];
-  return `<div class="public-page landing-page"><a class="skip-link" href="#main-content" data-skip-link>Skip to content</a><div class="public-shell">${publicHeader()}<main id="main-content" tabindex="-1"><section class="landing-hero"><div class="hero-ambient hero-ambient-one"></div><div class="hero-ambient hero-ambient-two"></div><div class="landing-hero-copy"><div class="eyebrow"><span class="status-pulse"></span> MARKETING INTELLIGENCE FOR WHAT COMES NEXT</div><h1>Know what is changing.<br><em>Decide what to do next.</em></h1><p>MarketMind helps marketing teams and founders move from a sharp question to a clear, evidence-aware direction — without confusing confident language for certainty.</p><div class="landing-hero-actions"><button class="button button-primary button-large" type="button" data-route="sign-up">Explore your next move ${icon('arrow', 17)}</button><button class="text-button" type="button" data-route="sign-in">Already have an account? Sign in</button></div><div class="landing-proof-line"><span>${icon('check', 14)} Current signals, clearly sourced</span><span>${icon('check', 14)} One connected workflow</span><span>${icon('check', 14)} No invented evidence</span></div></div><div class="landing-hero-visual" role="img" aria-label="A visual preview of the MarketMind workflow"><div class="visual-ring ring-large"></div><div class="visual-ring ring-small"></div><div class="visual-core"><span class="visual-core-dot"></span><small>YOUR QUESTION</small><strong>What changed<br>around us?</strong></div><div class="visual-chip visual-chip-top"><span class="chip-dot green"></span> Market signal <strong>Observed</strong></div><div class="visual-chip visual-chip-right"><span class="chip-dot violet"></span> Audience context <strong>Inferred</strong></div><div class="visual-chip visual-chip-bottom"><span class="chip-dot amber"></span> Next move <strong>To explore</strong></div><div class="visual-axis axis-one"></div><div class="visual-axis axis-two"></div><div class="visual-axis axis-three"></div></div></section><section class="landing-intro" id="how-it-works"><div><div class="eyebrow">A BETTER ORDER OF OPERATIONS</div><h2>From noise to<br><em>direction.</em></h2></div><p>MarketMind keeps strategy, research, audience understanding, opportunity selection, and campaign planning in one deliberate path. Every stage adds context to the next — and keeps the boundary between evidence and interpretation visible.</p></section><section class="workflow-section"><div class="workflow-line" aria-hidden="true"></div><div class="workflow-cards">${stages.map(([number, title, detail]) => `<article class="workflow-card"><div class="workflow-card-number">${number}</div><div class="workflow-card-icon">${icon(number === '01' ? 'book' : number === '02' ? 'radar' : number === '03' ? 'message' : number === '04' ? 'radar' : 'layers', 19)}</div><h3>${title}</h3><p>${detail}</p><span class="workflow-card-arrow">${icon('arrow', 15)}</span></article>`).join('')}</div></section><section class="capabilities-section" id="capabilities"><div class="section-intro"><div class="eyebrow">THE INTELLIGENCE LAYER</div><h2>Make the next decision<br><em>feel less foggy.</em></h2><p>Each capability is useful on its own. Together, they create a shared line of sight from what is happening to what your team can credibly do about it.</p></div><div class="capability-grid"><article class="capability-card capability-wide"><div class="capability-index">01 · MARKET</div><h3>See the field as it is moving.</h3><p>Search current signals across news, category, culture, competitors, technology, and events. Explore sources, freshness, confidence, and contradictions before a conclusion is drawn.</p><div class="capability-visual market-visual"><span class="bar bar-one"></span><span class="bar bar-two"></span><span class="bar bar-three"></span><span class="bar bar-four"></span><span class="bar bar-five"></span><span class="market-label">CURRENT<br>SIGNALS</span></div></article><article class="capability-card"><div class="capability-index">02 · AUDIENCE</div><h3>Understand the people inside the problem.</h3><p>Turn context into a model of motivations, frictions, decision moments, and behavioral tensions — with unknowns kept explicit.</p><div class="audience-visual"><span>OBSERVED</span><span>INFERRED</span><span>HYPOTHESIS</span><span>UNKNOWN</span></div></article><article class="capability-card"><div class="capability-index">03 · OPPORTUNITY</div><h3>Find the openings worth a closer look.</h3><p>Connect market evidence, audience context, brand fit, timing, and actionability into a shortlist your team can compare.</p><div class="opportunity-visual"><span class="opportunity-point point-a"></span><span class="opportunity-point point-b"></span><span class="opportunity-point point-c"></span><span class="opportunity-path"></span></div></article><article class="capability-card capability-wide campaign-capability"><div class="capability-index">04 · CAMPAIGN STRATEGY</div><h3>Give the chosen opportunity a strategic shape.</h3><p>Develop the role, audience, objective, platforms, territories, phases, and measurement logic around the opportunity you selected. Production stays a separate, explicit future boundary.</p><div class="campaign-visual"><span class="campaign-block active">OPPORTUNITY</span><span class="campaign-connector"></span><span class="campaign-block">CAMPAIGN<br>DIRECTION</span><span class="campaign-connector"></span><span class="campaign-block muted">PHASE 06<br>NOT HERE</span></div></article></div></section><section class="evidence-section" id="evidence"><div class="evidence-quote"><div class="eyebrow">THE MARKETMIND PROMISE</div><h2>Useful confidence<br><em>has edges.</em></h2><p>We separate observed facts from interpretation, hypothesis, and unknown. Sources stay close to the claims they support. When live evidence or synthesis is unavailable, the product says so.</p><button class="text-button" type="button" data-route="sign-up">Start your first strategy ${icon('arrow', 15)}</button></div><div class="evidence-list"><div><span class="evidence-dot observed"></span><div><strong>Observed</strong><p>What the available evidence directly supports.</p></div></div><div><span class="evidence-dot inferred"></span><div><strong>Inferred</strong><p>A reasoned reading that should stay connected to its source.</p></div></div><div><span class="evidence-dot hypothesis"></span><div><strong>Hypothesis</strong><p>A promising idea to test, not a fact to repeat.</p></div></div><div><span class="evidence-dot unknown"></span><div><strong>Unknown</strong><p>An honest gap where more evidence is needed.</p></div></div></div></section><section class="landing-preview"><div class="preview-copy"><div class="eyebrow">A QUIETER WAY TO WORK</div><h2>One question.<br><em>Five connected moves.</em></h2><p>Use the progression rail to move forward when a stage is ready, revisit completed work whenever you need, and keep Brand Voice and Workspace settings available without competing with the main journey.</p></div><div class="preview-window" aria-hidden="true"><div class="preview-window-top"><span class="preview-dot"></span><span class="preview-dot"></span><span class="preview-dot"></span><span>MARKETMIND / STRATEGY</span></div><div class="preview-rail"><span class="preview-stage active"><b>01</b>Strategy</span><span class="preview-stage"><b>02</b>Market</span><span class="preview-stage"><b>03</b>Audience</span><span class="preview-stage"><b>04</b>Radar</span><span class="preview-stage"><b>05</b>Campaign</span></div><div class="preview-window-body"><div class="preview-kicker">STRATEGY QUESTION</div><strong>What should we<br><em>figure out next?</em></strong><div class="preview-input"></div><div class="preview-input short"></div><div class="preview-button">Continue ${icon('arrow', 13)}</div></div></div></section><section class="landing-cta"><div><div class="eyebrow">YOUR NEXT MOVE STARTS HERE</div><h2>Bring the question.<br><em>Leave with direction.</em></h2></div><div><p>Create a workspace for the decisions your team is already trying to make.</p><button class="button button-primary button-large" type="button" data-route="sign-up">Create your workspace ${icon('arrow', 17)}</button></div></section></main><footer class="public-footer"><span>MARKETMIND AI</span><span>Marketing intelligence for what comes next.</span><span>© ${new Date().getFullYear()}</span>${legalLinks()}</footer></div></div>`;
+  return `<div class="public-page landing-page lx lx4"><a class="skip-link" href="#main-content" data-skip-link>Skip to content</a><div class="lx-progress" aria-hidden="true"><span></span></div><div class="lx-grain" aria-hidden="true"></div>${publicHeader()}<main id="main-content" tabindex="-1">${landingV4Body(icon)}</main><footer class="public-footer lx-footer"><span class="lx-footer-brand">MarketMind AI</span><span>Marketing intelligence for what comes next.</span><span>© ${new Date().getFullYear()}</span>${legalLinks()}</footer></div>`;
 }
 
 function authPage(route) {
@@ -411,7 +395,31 @@ function sampleOverlay(onboarding) {
   return `<div class="feedback-overlay onboarding-overlay" data-onboarding-overlay><section class="feedback-dialog onboarding-dialog sample-dialog" role="dialog" aria-modal="true" aria-labelledby="onboarding-title"><button class="modal-close" type="button" aria-label="Leave example" data-onboarding-action="sample-leave">${icon('close', 17)}</button><div class="sample-banner">SAMPLE WORKSPACE · FIXED EXAMPLE DATA · NOT LIVE RESEARCH</div><h2 id="onboarding-title" class="sample-title">Stride - a running app</h2><div class="onboarding-chips sample-stages" aria-label="Example stages">${stageChips}</div>${body}${nav}</section></div>`;
 }
 
+// Landing motion is loaded on demand so auth pages and the workspace never
+// pay for it. Every render tears down the previous instance (listeners,
+// observers and the animation loop) before the DOM is replaced.
+let landingMotionTeardown = null;
+function teardownLandingMotion() {
+  if (landingMotionTeardown) { try { landingMotionTeardown(); } catch { /* already detached */ } }
+  landingMotionTeardown = null;
+}
+function mountLandingMotion(landing) {
+  landing.querySelectorAll('[data-scroll-to]').forEach((element) => element.addEventListener('click', (event) => {
+    const target = document.getElementById(element.dataset.scrollTo);
+    if (!target) return;
+    event.preventDefault();
+    document.body.classList.remove('public-nav-open');
+    target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  }));
+  import('./landing-motion.js').then(({ mountLanding }) => {
+    if (!landing.isConnected) return;
+    teardownLandingMotion();
+    landingMotionTeardown = mountLanding(landing);
+  }).catch(() => landing.classList.add('lx-static'));
+}
+
 function renderPublic() {
+  teardownLandingMotion();
   if (state.page === 'verify-email' && state.auth.status === 'signed-in-unverified') startVerificationWatcher();
   else stopVerificationWatcher();
   root.innerHTML = state.page === 'landing' ? landingPage() : authPage(state.page);
@@ -639,31 +647,7 @@ function attachMigrationEvents() {
 function attachPublicEvents() {
   attachThemeEvents();
   const landing = document.querySelector('.landing-page');
-  if (landing && !landing.querySelector('.decision-map')) {
-    landing.querySelector('.landing-intro')?.insertAdjacentHTML('afterend', landingVisualMap());
-  }
-  // The visual map is the single landing-page walkthrough; remove the older
-  // card strip that preceded it so visitors do not see the journey twice.
-  landing?.querySelector('.workflow-section')?.remove();
-  if (landing && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    landing.classList.add('motion-ready');
-    const revealables = landing.querySelectorAll('.landing-intro, .decision-map, .workflow-card, .capabilities-section, .capability-card, .evidence-section, .landing-preview, .landing-cta');
-    if ('IntersectionObserver' in window) {
-      const observer = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          entry.target.classList.add('is-visible');
-          observer.unobserve(entry.target);
-        });
-      }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' });
-      revealables.forEach((element) => {
-        element.classList.add('motion-reveal');
-        observer.observe(element);
-      });
-    } else {
-      revealables.forEach((element) => element.classList.add('is-visible'));
-    }
-  }
+  if (landing) mountLandingMotion(landing);
   document.querySelectorAll('[data-route]').forEach((element) => element.addEventListener('click', (event) => {
     if (element.tagName === 'A') event.preventDefault();
     navigate(element.dataset.route);
@@ -792,7 +776,7 @@ function renderShell(content) {
             </summary>
             <div class="account-popover"><button type="button" data-route="history">${icon('grid', 15)} Strategy history</button><button type="button" data-route="workspace">${icon('settings', 15)} Workspace settings</button><button type="button" data-route="brand">${icon('message', 15)} Brand voice</button><button type="button" data-action="open-feedback">${icon('message', 15)} Send beta feedback</button><div class="account-popover-rule"></div><button type="button" data-auth-action="sign-out">${icon('arrow', 15)} Sign out</button></div>
           </details>
-        <div class="journey-intro"><div class="eyebrow">YOUR JOURNEY</div><p>Move from a question to a clearer next move.</p></div>
+        ${sidebarNav()}
         <div class="sidebar-bottom">
           <div class="sidebar-rule"></div>
           <button class="sidebar-help" type="button" data-action="help">${icon('book', 16)} <span>Tour the example workspace</span></button>
@@ -811,6 +795,24 @@ function renderShell(content) {
       <div id="toast-region" class="toast-region" aria-live="polite"></div>${deleteAccountModal()}${betaFeedbackModal()}${accessRequestModal()}${onboardingModal()}
     </div>`);
   attachGlobalEvents();
+}
+
+// Persistent sidebar navigation: the five stages with their live status,
+// plus the library pages. Locked stages explain why instead of hiding.
+function sidebarNav() {
+  const statuses = journeyState();
+  const link = (route, label, iconName, extra = '') => `<button class="side-link${state.page === route ? ' is-active' : ''}" type="button" data-route="${route}"${state.page === route ? ' aria-current="page"' : ''}>${icon(iconName, 15)}<span>${label}</span>${extra}</button>`;
+  const stages = JOURNEY_STAGES.map((stage, index) => {
+    const status = statuses[index] || {};
+    const active = state.page === stage.id;
+    const badge = status.needsReview ? `<em class="side-badge review" title="Needs review">${icon('clock', 11)}</em>` : status.complete ? `<em class="side-badge done" title="Complete">${icon('check', 11)}</em>` : status.unlocked ? '' : `<em class="side-badge locked" title="Locked">${icon('lock', 11)}</em>`;
+    return `<button class="side-link side-stage${active ? ' is-active' : ''}${status.unlocked ? '' : ' is-locked'}" type="button" data-route="${stage.id}" ${status.unlocked ? '' : 'disabled'}${active ? ' aria-current="page"' : ''}><span class="side-num">0${index + 1}</span><span>${stage.label}</span>${badge}</button>`;
+  }).join('');
+  return `<nav class="side-nav" aria-label="Workspace">
+    ${link('dashboard', 'Dashboard', 'grid')}
+    <div class="side-group"><div class="eyebrow">Your journey</div>${stages}</div>
+    <div class="side-group"><div class="eyebrow">Library</div>${link('history', 'Strategy history', 'clock')}${link('brand', 'Brand voice', 'message')}${link('workspace', 'Workspace settings', 'settings')}</div>
+  </nav>`;
 }
 
 function pageLabel(page) {
@@ -2262,11 +2264,25 @@ function attachOnboardingEvents() {
   }));
 }
 
+// Keep the address bar on the page actually shown, so a refresh, a shared
+// link or the back button lands where the user is (e.g. after sign-in sends
+// a deep link back to the workspace).
+function syncHashToPage() {
+  const hash = window.location.hash.slice(1);
+  if (!state.page || hash === state.page) return;
+  if (['how-it-works', 'capabilities', 'evidence'].includes(hash)) return;
+  if (state.page === 'landing' && !hash) return;
+  if (/[?&=]/.test(hash)) return;
+  window.history.replaceState(null, '', `#${state.page}`);
+}
+
 function render() {
+  teardownLandingMotion();
   if (state.auth.status === 'loading') {
     root.innerHTML = loadingPage();
     return;
   }
+  syncHashToPage();
   if (!state.auth.session || !isVerifiedUser(state.auth.user)) {
     if (state.auth.status === 'signed-in-unverified') state.page = 'verify-email';
     if (!PUBLIC_ROUTES.has(state.page)) state.page = state.auth.session ? 'verify-email' : 'landing';

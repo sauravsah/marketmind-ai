@@ -1,4 +1,4 @@
-// Public static files at the project root. Everything served to browsers is
+// Public static files at the project root (plus the self-hosted fonts/). Everything served to browsers is
 // either listed here or lives under js/. Used by the build (dist/) and by the
 // local server, so neither can expose server code, tests, or tooling files.
 export const STATIC_FILES = [
@@ -7,7 +7,11 @@ export const STATIC_FILES = [
   'privacy.html',
   'terms.html',
   'styles.css',
+  'design.css',
   'legal.css',
+  'fonts/bricolage-grotesque-latin-wght.woff2',
+  'fonts/geist-latin-wght.woff2',
+  'fonts/geist-mono-latin-wght.woff2',
   'favicon.svg',
   'favicon.ico',
   'favicon-32.png',
@@ -16,6 +20,12 @@ export const STATIC_FILES = [
   'robots.txt',
   'sitemap.xml',
   'site.webmanifest',
+  'img/3d-bulb.webp',
+  'img/3d-chart.webp',
+  'img/3d-chat.webp',
+  'img/3d-magnifier.webp',
+  'img/3d-megaphone.webp',
+  'img/3d-target.webp',
 ];
 
 export function isPublicStaticPath(pathname = '') {

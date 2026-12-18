@@ -3,8 +3,8 @@
   "short_name": "MarketMind",
   "start_url": "/",
   "display": "browser",
-  "background_color": "#101010",
-  "theme_color": "#101010",
+  "background_color": "#05060b",
+  "theme_color": "#05060b",
   "icons": [
     { "src": "/favicon-32.png", "sizes": "32x32", "type": "image/png" },
     { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
