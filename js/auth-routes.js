@@ -31,7 +31,7 @@ export function isProtectedRoute(route) {
 
 export function decideAuthRoute(route, session, user = session?.user || null) {
   const requested = LEGACY_ROUTE_MAP[route] || 'landing';
-  if (!session) return isProtectedRoute(requested) ? { route: 'landing', redirectTo: requested } : { route: requested };
+  if (!session) return isProtectedRoute(requested) ? { route: 'sign-in', redirectTo: requested } : { route: requested };
   if (!isVerifiedUser(user)) {
     return requested === 'verify-email' ? { route: 'verify-email' } : { route: 'verify-email', redirectTo: requested };
   }

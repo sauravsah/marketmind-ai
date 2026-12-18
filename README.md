@@ -31,8 +31,12 @@ Then open [http://localhost:4173](http://localhost:4173).
 - `server/config.mjs` — server-only environment configuration boundary for internal adapters plus the public Firebase runtime config
 - `server/firebase-auth.mjs` — dependency-free Firebase ID-token signature and claim verification for server requests
 - `server/feedback.mjs` — bounded, sanitized beta-feedback payloads
+- `server/usage-limits.mjs` — invite-only/public access policy, durable per-user and global daily caps, kill switch
+- `server/security-headers.mjs` — CSP and other security headers shared by Vercel and the local server
+- `server/static-files.mjs` — the allowlist of public static files
+- `privacy.html`, `terms.html`, `404.html` — static legal and not-found pages
 - `server.mjs` — local HTTP/SSE boundary; intelligence streams require a verified Firebase bearer token
-- `functions/` — Firebase Auth blocking function for the invited-beta email allowlist
+- `functions/` — optional Firebase Auth blocking function for the invited-beta email allowlist (not deployed)
 - `scripts/check.mjs` — source presence and obvious-secret checks
 - `tests/` — model, evidence, opportunity, campaign, and integration contract tests
 
@@ -63,21 +67,37 @@ The browser sends strategy context plus its Firebase ID token to the local serve
 
 After the first verified sign-in, MarketMind checks for existing local data. It shows a migration summary, fills empty remote workspace/brand fields from local values, imports local strategies only when their IDs do not conflict, and retains the local browser copy as a backup. The per-user migration marker is stored locally; choosing Skip records the decision without deleting local data.
 
-## Optional invited beta access
+## Access modes: invite-only beta and public release
 
-Public signup is enabled for the current release. The repository also contains an optional Firebase Auth `beforeUserCreated` blocking function for a future invited beta. It fails closed in `invite-only` mode when the allowlist is empty or malformed, and it normalizes email addresses before matching. The function is not deployed for the public-signup release, and the allowlist is never committed to GitHub or sent to the browser.
+Every provider-spending stream route (`/api/research|audience|opportunities|campaign/stream`) passes the same server gate after the Firebase ID token is verified (`server/usage-limits.mjs`):
 
-From an authenticated Firebase CLI session, configure the Firebase project and secret outside the repository:
+| Env | Effect |
+| --- | --- |
+| `BETA_ACCESS_MODE=invite-only` (default) | Only `BETA_ALLOWED_EMAILS` may generate. Empty or missing list denies everyone (fails closed). |
+| `BETA_ACCESS_MODE=public` | Any verified account may generate, capped per UTC day by `PUBLIC_DAILY_USER_LIMIT` (default 12) and `PUBLIC_DAILY_GLOBAL_LIMIT` (default 150). Allowlisted emails are never capped. |
+| `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` + `KV_REST_API_TOKEN`) | Durable counter for the public caps. **Required for public mode**: without it, a store outage, or a cap of 0, public generation returns 503 for non-allowlisted accounts. |
+| `GENERATION_DISABLED=true` | Kill switch: pauses all generation, including allowlisted accounts. |
+| `PUBLIC_ALLOW_MEMORY_QUOTA=true` | Local single-process development only. Never on Vercel. |
+
+A run is counted only after its request body carries a strategy context, right before provider work starts. Each stage run (research, audience, radar, each campaign generation) counts as one. Refusals return `{ error, code }` with `403` (not allowlisted), `429` + `Retry-After` (daily limit), or `503` (paused or public mode not ready). The per-instance burst limiter (10 per minute, 50 per day per account) still applies to everyone. `GET /api/public-runtime-config` exposes only `{ mode, generationEnabled, dailyLimit }` so the sign-up page can describe the current access honestly.
+
+### Optional Firebase blocking function
+
+The repository also contains an optional Firebase Auth `beforeUserCreated` blocking function that rejects sign-ups outside the allowlist. It is not deployed (Auth blocking functions need the Blaze plan), and the server gate above is the enforcement point. If you ever deploy it, keep it out of a public release:
 
 ```text
 firebase use <your-firebase-project>
 firebase functions:secrets:set BETA_ALLOWED_EMAILS
-firebase deploy --only functions,firestore:rules
+firebase deploy --only functions
 ```
 
-When Firebase asks for the `BETA_ALLOWED_EMAILS` value, enter comma- or newline-separated email addresses. Deploy the Functions parameter `BETA_ACCESS_MODE` as `invite-only` only when private beta access is intentionally enabled. To keep signup public, do not deploy the blocking function. Firebase Auth blocking functions require the Blaze plan.
+The workspace account menu and the `?` button open a feedback form. `POST /api/feedback` requires a verified Firebase session, accepts only bounded category/message/route fields, is rate limited to 10 per hour per account, and emits a feedback ID plus a sanitized structured log entry. It does not persist tokens, provider responses, or full strategy payloads.
 
-The workspace account menu includes a lightweight beta-feedback form. `POST /api/feedback` requires a verified Firebase session, accepts only bounded category/message/route fields, and emits a feedback ID plus a sanitized structured log entry. It does not persist tokens, provider responses, or full strategy payloads.
+## Security headers and static output
+
+`server/security-headers.mjs` defines the CSP, HSTS, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` and COOP. `vercel.json` carries the same values (a test keeps them in sync) and the local server applies them. The CSP forbids inline scripts, so `index.html` loads its boot code from `js/boot/`. If you add a third-party script or API, add its host to the CSP.
+
+Vercel builds with `npm run build:web`, which writes only public files to `dist/`. `npm run build` additionally writes the `dist/server` worker bundle for other hosts; never point a static host at that output. The public files are listed in `server/static-files.mjs`, which the local server also uses as its allowlist.
 
 ## Release checks
 
@@ -89,4 +109,11 @@ npm run lint
 npm run build
 ```
 
-Then verify the preview flow with an allowlisted Firebase test account: signup, verification, workspace initialization, local migration, all five intelligence stages, feedback submission, sign-out, and password reset. Promote the preview only after unauthenticated, unverified, and verified API checks return the expected `401`, `403`, and successful responses.
+Then verify the preview flow with an allowlisted Firebase test account: signup, verification, workspace initialization, local migration, all five intelligence stages, feedback submission, sign-out, and password reset. Check that the browser console shows no Content-Security-Policy violations. Promote the preview only after unauthenticated, unverified, and verified API checks return the expected `401`, `403`, and successful responses.
+
+### Going public
+
+1. Create a free Upstash Redis database (Vercel Marketplace → Upstash for Redis) and connect it to the project, so `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_*`) exist in Production.
+2. Set `PUBLIC_DAILY_USER_LIMIT` and `PUBLIC_DAILY_GLOBAL_LIMIT` to what you are willing to spend per day, and set a hard monthly budget on the AI and search provider accounts.
+3. Set `BETA_ACCESS_MODE=public` in Production and redeploy. Keep your own email in `BETA_ALLOWED_EMAILS` so you are never capped.
+4. If spend spikes, set `GENERATION_DISABLED=true` and redeploy.

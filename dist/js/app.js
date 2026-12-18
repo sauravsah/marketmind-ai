@@ -1,3 +1,4 @@
+import { researchNeedsReview, researchReadinessIssues } from './research-readiness.js';
 import {
   AUDIENCE_DEPTH_OPTIONS,
   CAMPAIGN_OBJECTIVES,
@@ -16,14 +17,48 @@ import {
   createDefaultStrategy,
 } from './models.js';
 import { buildStrategyContext } from './client/context.js';
-import { assessIntelligence, campaignFreshness, journeyStageReview, researchIsStale } from './client/intelligence.js';
+import { assessIntelligence, campaignFreshness, journeyStageReview, researchIsStale, researchStageStatus } from './client/intelligence.js';
 import { applyCampaignOverrides, campaignSectionHasContent, regenerateConfirmCopy } from './client/campaign.js';
 import { storage } from './storage.js';
 import { collectStrategyBrief } from './strategy-brief.js';
-import { authService, authErrorMessage, authenticatedFetch } from './auth.js';
+import { authService, authErrorMessage, authenticatedFetch, describeEmailActionError, emailActionParams, getRuntimeAccess } from './auth.js';
+import { signUpAccessNote } from './client/access-copy.js';
+import { landingV4Body } from './landing-v4.js';
 import { createWorkspaceRepository, summarizeMigration } from './repository.js';
 import { decideAuthRoute, isProtectedRoute, isVerifiedUser, routeFromHash as mapHashRoute, PUBLIC_ROUTES } from './auth-routes.js';
+import {
+  ONBOARDING_CATEGORIES,
+  ONBOARDING_OBJECTIVES,
+  ONBOARDING_AUDIENCE_TYPES,
+  ONBOARDING_MARKETS,
+  SAMPLE_STAGE_NAMES,
+  SAMPLE_BRIEF,
+  SAMPLE_SIGNALS,
+  SAMPLE_CLAIMS,
+  SAMPLE_OPPORTUNITIES,
+  SAMPLE_CAMPAIGN,
+  buildOnboardingPrefill,
+  buildQuestionStarters,
+  createOnboardingSession,
+  createSampleSession,
+  mapOnboardingObjective,
+  onboardingStepReady,
+  sampleStageUnlocked,
+  shouldOfferOnboarding,
+} from './onboarding.js';
 import { appendResearchRun, countResearchSignals, researchRunIsCurrent } from './research-history.js';
+import {
+  brandHasContent,
+  brandPinStatus,
+  brandRunGate,
+  pinBrandToStrategy,
+  resolveStrategyBrand,
+  sortStrategiesForHistory,
+  strategyBrandLabel,
+  strategyStageIcon,
+  strategyStageLabel,
+  strategyUpdatedAt,
+} from './client/strategy-brand.js';
 import {
   AUDIENCE_ITEM_KEYS,
   applyAudienceClaimReview,
@@ -35,14 +70,16 @@ import {
 } from './audience-review.js';
 
 function routeFromHash() {
-  const queryMode = new URLSearchParams(window.location.search).get('mode');
+  // The live query has already been stripped of Firebase action parameters
+  // for token hygiene; emailActionParams() checks the sessionStorage stash.
+  const queryMode = emailActionParams().get('mode');
   if (queryMode === 'resetPassword') return 'reset-password';
   if (queryMode === 'verifyEmail') return 'verify-email';
   return mapHashRoute(window.location.hash);
 }
 
-const WORKSPACE_ROUTES = new Set(['dashboard', 'strategy', 'research', 'audience', 'radar', 'campaigns', 'brand', 'workspace']);
-const PAGE_LABELS = { dashboard: 'Dashboard', strategy: 'New Strategy', research: 'Market Intelligence', audience: 'Audience Intelligence', radar: 'Opportunity Radar', campaigns: 'Campaign Strategy', brand: 'Brand Voice', workspace: 'Workspace' };
+const WORKSPACE_ROUTES = new Set(['dashboard', 'strategy', 'research', 'audience', 'radar', 'campaigns', 'history', 'brand', 'workspace']);
+const PAGE_LABELS = { dashboard: 'Dashboard', strategy: 'New Strategy', research: 'Market Intelligence', audience: 'Audience Intelligence', radar: 'Opportunity Radar', campaigns: 'Campaign Strategy', history: 'Strategy History', brand: 'Brand Voice', workspace: 'Workspace' };
 
 const state = {
   page: routeFromHash(),
@@ -63,9 +100,11 @@ const state = {
   compareTerritoryIds: [],
   openOpportunityId: null,
   compareOpportunityIds: [],
-  auth: { status: 'loading', configured: null, session: null, user: null, error: null, redirectTo: null, feedback: null, pendingEmail: '' },
+  auth: { status: 'loading', configured: null, session: null, user: null, error: null, redirectTo: null, feedback: null, pendingEmail: '', actionError: null },
+  onboarding: null,
   cloud: { status: 'idle', repository: null, error: null, userId: null },
   migration: { status: 'idle', summary: null, error: null },
+  deleteAccount: { open: false, working: false, error: null },
   betaFeedback: { open: false, sending: false, error: null },
   accessRequest: { open: false, sending: false, sent: false, error: null },
 };
@@ -130,6 +169,7 @@ const icons = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   refresh: '<path d="M20 11a8 8 0 1 0 2 5.3"/><path d="M20 5v6h-6"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M19 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
+  alert: '<path d="M12 4 2.5 20h19L12 4Z"/><path d="M12 10v4.5M12 17.5h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/>',
   moon: '<path d="M20.5 14.7A8.5 8.5 0 0 1 9.3 3.5 8.5 8.5 0 1 0 20.5 14.7Z"/>',
@@ -214,34 +254,23 @@ function sanitizeProductCopy(markup) {
     .replaceAll('No creative territories are available yet. Regenerate this section when an AI provider is connected.', 'No creative territories are available yet. Try again when strategy generation is available.');
 }
 
+const CONTACT_URL = 'mailto:sauravsahbrj@gmail.com';
+
+function legalLinks() {
+  return `<nav class="public-footer-links" aria-label="Legal"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="${CONTACT_URL}" target="_blank" rel="noopener">Contact</a></nav>`;
+}
+
 function loadingPage() {
   return `<div class="public-loading"><div class="brand-lockup"><div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div><div><div class="brand-name">MarketMind</div><div class="brand-caption">MARKETING INTELLIGENCE</div></div></div><p>Preparing your workspace…</p></div>`;
 }
 
 function publicHeader() {
-  return `<header class="public-header"><a class="public-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a><nav class="public-nav" aria-label="Public navigation"><a href="#how-it-works">How it works</a><a href="#capabilities">Capabilities</a><a href="#evidence">Evidence philosophy</a></nav><button class="public-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="public-mobile-nav" data-action="toggle-public-nav"><span></span><span></span><span></span></button><div class="public-nav-panel" id="public-mobile-nav" aria-label="Mobile navigation"><a href="#how-it-works">How it works</a><a href="#capabilities">Capabilities</a><a href="#evidence">Evidence philosophy</a></div><div class="public-actions"><div class="public-theme-toggle">${themeToggleMarkup()}</div><button class="button button-ghost" type="button" data-route="sign-in">Sign in</button><button class="button button-primary" type="button" data-route="sign-up">Get started ${icon('arrow', 15)}</button></div></header>`;
-}
-
-function landingVisualMap() {
-  const stages = [
-    { number: '01', title: 'Strategy', detail: 'Frame the decision clearly.', output: 'A focused brief', icon: 'sparkles', tone: 'green' },
-    { number: '02', title: 'Market', detail: 'See what is changing now.', output: 'A sourced signal set', icon: 'radar', tone: 'green' },
-    { number: '03', title: 'Audience', detail: 'Map people, tensions, and gaps.', output: 'An evidence-aware audience map', icon: 'message', tone: 'violet' },
-    { number: '04', title: 'Radar', detail: 'Compare openings worth exploring.', output: 'A ranked opportunity shortlist', icon: 'radar', tone: 'amber' },
-    { number: '05', title: 'Campaign', detail: 'Give the choice a strategic shape.', output: 'A grounded campaign direction', icon: 'layers', tone: 'green' },
-  ];
-  return `<section class="decision-map" id="workflow-map" aria-labelledby="decision-map-title"><div class="decision-map-heading"><div><div class="eyebrow">THE WHOLE SYSTEM AT A GLANCE</div><h2 id="decision-map-title">Five stages.<br><em>One clearer next move.</em></h2></div><p>Each stage hands a more useful piece of context to the next. The result is a connected path from an open question to a campaign direction your team can explain.</p></div><div class="decision-map-visual"><div class="decision-map-track" aria-hidden="true"></div><ol class="decision-map-nodes">${stages.map((stage, index) => `<li class="decision-map-node tone-${stage.tone}"><div class="decision-map-node-top"><span class="decision-map-number">${stage.number}</span><span class="decision-map-icon">${icon(stage.icon, 17)}</span></div><h3>${stage.title}</h3><p>${stage.detail}</p><span class="decision-map-output"><i></i>${stage.output}</span>${index < stages.length - 1 ? `<span class="decision-map-arrow" aria-hidden="true">${icon('arrow', 15)}</span>` : ''}</li>`).join('')}</ol></div><div class="decision-map-legend" aria-label="Evidence labels used in the workflow"><span><i class="evidence-dot observed"></i>Observed</span><span><i class="evidence-dot inferred"></i>Inferred</span><span><i class="evidence-dot hypothesis"></i>Hypothesis</span><span><i class="evidence-dot unknown"></i>Unknown</span><small>Evidence stays visible as the work moves forward.</small></div></section>`;
+  const links = '<a href="#how-it-works" data-scroll-to="how-it-works">How it works</a><a href="#capabilities" data-scroll-to="capabilities">Capabilities</a><a href="#evidence" data-scroll-to="evidence">Evidence</a>';
+  return `<header class="public-header lx-header" data-lx-header><a class="public-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a><nav class="public-nav" aria-label="Public navigation">${links}</nav><div class="public-actions"><div class="public-theme-toggle">${themeToggleMarkup()}</div><button class="button button-ghost" type="button" data-route="sign-in">Sign in</button><button class="button button-primary" type="button" data-route="sign-up" data-magnetic>Get started ${icon('arrow', 15)}</button></div><button class="public-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="public-mobile-nav" data-action="toggle-public-nav"><span></span><span></span><span></span></button><div class="public-nav-panel" id="public-mobile-nav" aria-label="Mobile navigation">${links}<button class="button button-ghost" type="button" data-route="sign-in">Sign in</button></div></header>`;
 }
 
 function landingPage() {
-  const stages = [
-    ['01', 'Strategy', 'Start with the decision, launch, or challenge you need to understand.'],
-    ['02', 'Market intelligence', 'Bring current market evidence and source context into the room.'],
-    ['03', 'Audience intelligence', 'Map motivations, barriers, behavior, and unknowns with humility.'],
-    ['04', 'Opportunity radar', 'Connect the strongest signals into opportunities worth exploring.'],
-    ['05', 'Campaign strategy', 'Turn a selected opportunity into a grounded campaign direction.'],
-  ];
-  return `<div class="public-page landing-page"><div class="public-shell">${publicHeader()}<main><section class="landing-hero"><div class="hero-ambient hero-ambient-one"></div><div class="hero-ambient hero-ambient-two"></div><div class="landing-hero-copy"><div class="eyebrow"><span class="status-pulse"></span> MARKETING INTELLIGENCE FOR WHAT COMES NEXT</div><h1>Know what is changing.<br><em>Decide what to do next.</em></h1><p>MarketMind helps marketing teams and founders move from a sharp question to a clear, evidence-aware direction — without confusing confident language for certainty.</p><div class="landing-hero-actions"><button class="button button-primary button-large" type="button" data-route="sign-up">Explore your next move ${icon('arrow', 17)}</button><button class="text-button" type="button" data-route="sign-in">Already have an account? Sign in</button></div><div class="landing-proof-line"><span>${icon('check', 14)} Current signals, clearly sourced</span><span>${icon('check', 14)} One connected workflow</span><span>${icon('check', 14)} No invented evidence</span></div></div><div class="landing-hero-visual" aria-label="A visual preview of the MarketMind workflow"><div class="visual-ring ring-large"></div><div class="visual-ring ring-small"></div><div class="visual-core"><span class="visual-core-dot"></span><small>YOUR QUESTION</small><strong>What changed<br>around us?</strong></div><div class="visual-chip visual-chip-top"><span class="chip-dot green"></span> Market signal <strong>Observed</strong></div><div class="visual-chip visual-chip-right"><span class="chip-dot violet"></span> Audience context <strong>Inferred</strong></div><div class="visual-chip visual-chip-bottom"><span class="chip-dot amber"></span> Next move <strong>To explore</strong></div><div class="visual-axis axis-one"></div><div class="visual-axis axis-two"></div><div class="visual-axis axis-three"></div></div></section><section class="landing-intro" id="how-it-works"><div><div class="eyebrow">A BETTER ORDER OF OPERATIONS</div><h2>From noise to<br><em>direction.</em></h2></div><p>MarketMind keeps strategy, research, audience understanding, opportunity selection, and campaign planning in one deliberate path. Every stage adds context to the next — and keeps the boundary between evidence and interpretation visible.</p></section><section class="workflow-section"><div class="workflow-line" aria-hidden="true"></div><div class="workflow-cards">${stages.map(([number, title, detail]) => `<article class="workflow-card"><div class="workflow-card-number">${number}</div><div class="workflow-card-icon">${icon(number === '01' ? 'sparkles' : number === '02' ? 'radar' : number === '03' ? 'message' : number === '04' ? 'radar' : 'layers', 19)}</div><h3>${title}</h3><p>${detail}</p><span class="workflow-card-arrow">${icon('arrow', 15)}</span></article>`).join('')}</div></section><section class="capabilities-section" id="capabilities"><div class="section-intro"><div class="eyebrow">THE INTELLIGENCE LAYER</div><h2>Make the next decision<br><em>feel less foggy.</em></h2><p>Each capability is useful on its own. Together, they create a shared line of sight from what is happening to what your team can credibly do about it.</p></div><div class="capability-grid"><article class="capability-card capability-wide"><div class="capability-index">01 · MARKET</div><h3>See the field as it is moving.</h3><p>Search current signals across news, category, culture, competitors, technology, and events. Explore sources, freshness, confidence, and contradictions before a conclusion is drawn.</p><div class="capability-visual market-visual"><span class="bar bar-one"></span><span class="bar bar-two"></span><span class="bar bar-three"></span><span class="bar bar-four"></span><span class="bar bar-five"></span><span class="market-label">CURRENT<br>SIGNALS</span></div></article><article class="capability-card"><div class="capability-index">02 · AUDIENCE</div><h3>Understand the people inside the problem.</h3><p>Turn context into a model of motivations, frictions, decision moments, and behavioral tensions — with unknowns kept explicit.</p><div class="audience-visual"><span>OBSERVED</span><span>INFERRED</span><span>HYPOTHESIS</span><span>UNKNOWN</span></div></article><article class="capability-card"><div class="capability-index">03 · OPPORTUNITY</div><h3>Find the openings worth a closer look.</h3><p>Connect market evidence, audience context, brand fit, timing, and actionability into a shortlist your team can compare.</p><div class="opportunity-visual"><span class="opportunity-point point-a"></span><span class="opportunity-point point-b"></span><span class="opportunity-point point-c"></span><span class="opportunity-path"></span></div></article><article class="capability-card capability-wide campaign-capability"><div class="capability-index">04 · CAMPAIGN STRATEGY</div><h3>Give the chosen opportunity a strategic shape.</h3><p>Develop the role, audience, objective, platforms, territories, phases, and measurement logic around the opportunity you selected. Production stays a separate, explicit future boundary.</p><div class="campaign-visual"><span class="campaign-block active">OPPORTUNITY</span><span class="campaign-connector"></span><span class="campaign-block">CAMPAIGN<br>DIRECTION</span><span class="campaign-connector"></span><span class="campaign-block muted">PHASE 06<br>NOT HERE</span></div></article></div></section><section class="evidence-section" id="evidence"><div class="evidence-quote"><div class="eyebrow">THE MARKETMIND PROMISE</div><h2>Useful confidence<br><em>has edges.</em></h2><p>We separate observed facts from interpretation, hypothesis, and unknown. Sources stay close to the claims they support. When live evidence or synthesis is unavailable, the product says so.</p><button class="text-button" type="button" data-route="sign-up">See the workflow in action ${icon('arrow', 15)}</button></div><div class="evidence-list"><div><span class="evidence-dot observed"></span><div><strong>Observed</strong><p>What the available evidence directly supports.</p></div></div><div><span class="evidence-dot inferred"></span><div><strong>Inferred</strong><p>A reasoned reading that should stay connected to its source.</p></div></div><div><span class="evidence-dot hypothesis"></span><div><strong>Hypothesis</strong><p>A promising idea to test, not a fact to repeat.</p></div></div><div><span class="evidence-dot unknown"></span><div><strong>Unknown</strong><p>An honest gap where more evidence is needed.</p></div></div></div></section><section class="landing-preview"><div class="preview-copy"><div class="eyebrow">A QUIETER WAY TO WORK</div><h2>One question.<br><em>Five connected moves.</em></h2><p>Use the progression rail to move forward when a stage is ready, revisit completed work whenever you need, and keep Brand Voice and Workspace settings available without competing with the main journey.</p></div><div class="preview-window"><div class="preview-window-top"><span class="preview-dot"></span><span class="preview-dot"></span><span class="preview-dot"></span><span>MARKETMIND / STRATEGY</span></div><div class="preview-rail"><span class="preview-stage active"><b>01</b>Strategy</span><span class="preview-stage"><b>02</b>Market</span><span class="preview-stage"><b>03</b>Audience</span><span class="preview-stage"><b>04</b>Radar</span><span class="preview-stage"><b>05</b>Campaign</span></div><div class="preview-window-body"><div class="preview-kicker">STRATEGY QUESTION</div><strong>What should we<br><em>figure out next?</em></strong><div class="preview-input"></div><div class="preview-input short"></div><div class="preview-button">Continue ${icon('arrow', 13)}</div></div></div></section><section class="landing-cta"><div><div class="eyebrow">YOUR NEXT MOVE STARTS HERE</div><h2>Bring the question.<br><em>Leave with direction.</em></h2></div><div><p>Create a workspace for the decisions your team is already trying to make.</p><button class="button button-primary button-large" type="button" data-route="sign-up">Create your workspace ${icon('arrow', 17)}</button></div></section></main><footer class="public-footer"><span>MARKETMIND AI</span><span>Marketing intelligence for what comes next.</span><span>© ${new Date().getFullYear()}</span></footer></div></div>`;
+  return `<div class="public-page landing-page lx lx4"><a class="skip-link" href="#main-content" data-skip-link>Skip to content</a><div class="lx-progress" aria-hidden="true"><span></span></div><div class="lx-grain" aria-hidden="true"></div>${publicHeader()}<main id="main-content" tabindex="-1">${landingV4Body(icon)}</main><footer class="public-footer lx-footer"><span class="lx-footer-brand">MarketMind AI</span><span>Marketing intelligence for what comes next.</span><span>© ${new Date().getFullYear()}</span>${legalLinks()}</footer></div>`;
 }
 
 function authPage(route) {
@@ -251,18 +280,40 @@ function authPage(route) {
   const isVerify = route === 'verify-email';
   const feedback = state.auth.feedback;
   const email = state.auth.pendingEmail || '';
-  const configNotice = state.auth.configured === false ? `<div class="config-notice" role="status">${icon('settings', 15)} <span>Authentication is not connected yet. Add the Firebase web configuration to the server environment to activate accounts.</span></div>` : '';
+  const configNotice = state.auth.configured === false ? `<div class="config-notice" role="status">${icon('settings', 15)} <span>Sign-in is temporarily unavailable. Please refresh the page or try again in a few minutes.</span></div>` : '';
   let content = '';
   if (isVerify) {
-    content = `<div class="auth-message-card"><div class="auth-icon">${icon('check', 24)}</div><div class="eyebrow">ONE SMALL STEP</div><h1>Check your<br><em>inbox.</em></h1><p>We sent a verification link${email ? ` to <strong>${escapeHtml(email)}</strong>` : ''}. Verify your email before opening the workspace. If the verification email doesn't arrive, check your Spam folder.</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="status">${escapeHtml(feedback.message)}</div>` : ''}<button class="button button-primary button-wide" type="button" data-auth-action="resend">Resend verification email ${icon('arrow', 16)}</button><button class="text-button centered" type="button" data-route="sign-in">Back to sign in</button></div>`;
+    // The mail app's browser may hold no session at all, so every state here
+    // must be honest about what this page can do: the background watcher and
+    // the resend button only work while this browser is signed in and
+    // unverified. Signed-out visitors get sign-in routed copy instead.
+    const signedInUnverified = state.auth.status === 'signed-in-unverified';
+    const actionCopy = state.auth.actionError ? describeEmailActionError(state.auth.actionError.code, { signedIn: signedInUnverified }) : null;
+    const justVerified = state.auth.actionSuccess?.mode === 'verifyEmail';
+    if (justVerified) {
+      content = `<div class="auth-message-card"><div class="auth-icon">${icon('check', 24)}</div><div class="eyebrow">ALL SET</div><h1>You're<br><em>verified.</em></h1><p>Your email address is confirmed.${signedInUnverified ? ' Your workspace opens now.' : ' Sign in to open your workspace.'}</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="status">${escapeHtml(feedback.message)}</div>` : ''}<button class="button button-primary button-wide" type="button" data-route="sign-in">${signedInUnverified ? 'Continue' : 'Sign in'} ${icon('arrow', 16)}</button></div>`;
+    } else if (signedInUnverified) {
+      content = `<div class="auth-message-card"><div class="auth-icon">${icon('check', 24)}</div><div class="eyebrow">ONE SMALL STEP</div><h1>Check your<br><em>inbox.</em></h1><p>We sent a verification link${email ? ` to <strong>${escapeHtml(email)}</strong>` : ''}. Verify your email before opening the workspace. Email delivery can take a few minutes; if it doesn't arrive, check your Spam folder. This page keeps checking in the background and opens the workspace the moment you're verified.</p>${actionCopy ? `<div class="form-feedback error" role="alert"><strong>${escapeHtml(actionCopy.title)}</strong> ${escapeHtml(actionCopy.body)}</div>` : `<p class="verify-recovery-hint">Opened your link and landed on an error page instead? If it said the link was already used, you may already be verified - this page keeps checking automatically. If nothing happens within a minute, send a fresh link below and open the newest email.</p>`}${feedback ? `<div class="form-feedback ${feedback.type}" role="status">${escapeHtml(feedback.message)}</div>` : ''}<button class="button button-primary button-wide" type="button" data-auth-action="resend">Resend verification email ${icon('arrow', 16)}</button><button class="text-button centered" type="button" data-route="sign-in">Back to sign in</button></div>`;
+    } else {
+      content = `<div class="auth-message-card"><div class="auth-icon">${icon('check', 24)}</div><div class="eyebrow">EMAIL VERIFICATION</div><h1>Check your<br><em>status.</em></h1><p>A verification link is sent when an account is created. Sign in and MarketMind checks your verification status automatically - and lets you send a fresh link if you still need one.</p>${actionCopy ? `<div class="form-feedback error" role="alert"><strong>${escapeHtml(actionCopy.title)}</strong> ${escapeHtml(actionCopy.body)}</div>` : ''}${feedback ? `<div class="form-feedback ${feedback.type}" role="status">${escapeHtml(feedback.message)}</div>` : ''}<button class="button button-primary button-wide" type="button" data-route="sign-in">Sign in ${icon('arrow', 16)}</button><button class="text-button centered" type="button" data-route="landing">Back to home</button></div>`;
+    }
   } else if (isForgot) {
     content = `<div class="auth-form-card"><div class="eyebrow">ACCOUNT RECOVERY</div><h1>Reset your<br><em>password.</em></h1><p>Enter your email and we’ll send a secure reset link.</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="alert">${escapeHtml(feedback.message)}</div>` : ''}<form id="forgot-form" class="auth-form" novalidate><div class="field"><label for="auth-email">Email address</label><input id="auth-email" name="email" type="email" autocomplete="email" required value="${escapeHtml(email)}" placeholder="you@company.com"></div><button class="button button-primary button-wide" type="submit">Send reset link ${icon('arrow', 16)}</button></form><button class="text-button centered" type="button" data-route="sign-in">Back to sign in</button></div>`;
+  } else if (isReset && !emailActionParams().get('oobCode') && !state.auth.session) {
+    content = `<div class="auth-message-card"><div class="eyebrow">ACCOUNT RECOVERY</div><h1>This reset link<br><em>is not valid.</em></h1><p>Open the newest password reset email and use its link, or request a fresh one. Reset links expire and work only once.</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="status">${escapeHtml(feedback.message)}</div>` : ''}<button class="button button-primary button-wide" type="button" data-route="forgot-password">Request a new link ${icon('arrow', 16)}</button><p class="auth-switch"><button class="inline-link" type="button" data-route="sign-in">Back to sign in</button></p></div>`;
   } else if (isReset) {
     content = `<div class="auth-form-card"><div class="eyebrow">ACCOUNT RECOVERY</div><h1>Choose a new<br><em>password.</em></h1><p>Set a new password for your MarketMind account.</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="alert">${escapeHtml(feedback.message)}</div>` : ''}<form id="reset-form" class="auth-form" novalidate><div class="field"><label for="auth-password">New password</label><input id="auth-password" name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></div><div class="field"><label for="auth-password-confirm">Confirm password</label><input id="auth-password-confirm" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="Repeat your password"></div><button class="button button-primary button-wide" type="submit">Update password ${icon('arrow', 16)}</button></form></div>`;
   } else {
-    content = `<div class="auth-form-card"><div class="eyebrow">${isSignUp ? 'CREATE YOUR WORKSPACE' : 'WELCOME BACK'}</div><h1>${isSignUp ? 'Start with a<br><em>sharp question.</em>' : 'Return to your<br><em>direction.</em>'}</h1><p>${isSignUp ? 'Create your account and bring your team’s next decision into focus.' : 'Sign in to continue the intelligence path you started.'}</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="alert">${escapeHtml(feedback.message)}</div>` : ''}<form id="auth-form" class="auth-form" novalidate><div class="field"><label for="auth-email">Email address</label><input id="auth-email" name="email" type="email" autocomplete="email" required value="${escapeHtml(email)}" placeholder="you@company.com"></div><div class="field"><div class="field-label-row"><label for="auth-password">Password</label>${!isSignUp ? '<button class="inline-link" type="button" data-route="forgot-password">Forgot password?</button>' : ''}</div><input id="auth-password" name="password" type="password" autocomplete="${isSignUp ? 'new-password' : 'current-password'}" minlength="8" required placeholder="At least 8 characters"></div>${isSignUp ? '<div class="field"><label for="auth-password-confirm">Confirm password</label><input id="auth-password-confirm" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="Repeat your password"></div>' : ''}<button class="button button-primary button-wide" type="submit">${isSignUp ? 'Create account' : 'Sign in'} ${icon('arrow', 16)}</button></form><p class="auth-switch">${isSignUp ? 'Already have an account?' : 'New to MarketMind?'} <button class="inline-link" type="button" data-route="${isSignUp ? 'sign-in' : 'sign-up'}">${isSignUp ? 'Sign in' : 'Create an account'}</button></p>${isSignUp ? '<p class="auth-pilot-note">MarketMind is in an invite-only pilot. Creating an account does not include research or generation access yet. Access is added by hand in small waves as pilot seats open.</p>' : ''}</div>`;
+    content = `<div class="auth-form-card"><div class="eyebrow">${isSignUp ? 'CREATE YOUR WORKSPACE' : 'SIGN IN'}</div><h1>${isSignUp ? 'Start with a<br><em>sharp question.</em>' : 'Return to your<br><em>direction.</em>'}</h1><p>${isSignUp ? 'Create your account and bring your team’s next decision into focus.' : 'Sign in to continue the intelligence path you started.'}</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="alert">${escapeHtml(feedback.message)}</div>` : ''}<form id="auth-form" class="auth-form" novalidate><div class="field"><label for="auth-email">Email address</label><input id="auth-email" name="email" type="email" autocomplete="email" required value="${escapeHtml(email)}" placeholder="you@company.com"></div><div class="field"><div class="field-label-row"><label for="auth-password">Password</label>${!isSignUp ? '<button class="inline-link" type="button" data-route="forgot-password">Forgot password?</button>' : ''}</div><input id="auth-password" name="password" type="password" autocomplete="${isSignUp ? 'new-password' : 'current-password'}" ${isSignUp ? 'minlength="8" ' : ''}required placeholder="${isSignUp ? 'At least 8 characters' : 'Your password'}"></div>${isSignUp ? '<div class="field"><label for="auth-password-confirm">Confirm password</label><input id="auth-password-confirm" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="Repeat your password"></div>' : ''}<button class="button button-primary button-wide" type="submit">${isSignUp ? 'Create account' : 'Sign in'} ${icon('arrow', 16)}</button></form><p class="auth-switch">${isSignUp ? 'Already have an account?' : 'New to MarketMind?'} <button class="inline-link" type="button" data-route="${isSignUp ? 'sign-in' : 'sign-up'}">${isSignUp ? 'Sign in' : 'Create an account'}</button></p>${isSignUp ? `${signUpAccessNote(getRuntimeAccess()) ? `<p class="auth-pilot-note">${escapeHtml(signUpAccessNote(getRuntimeAccess()))}</p>` : ''}<p class="auth-legal-note">By creating an account you agree to the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy Policy</a>.</p>` : ''}</div>`;
   }
-  return `<div class="public-page auth-page"><div class="auth-shell"><div class="auth-topbar"><a class="public-brand auth-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a>${themeToggleMarkup()}</div>${configNotice}<div class="auth-layout"><div class="auth-aside"><div class="eyebrow">${isVerify ? 'EMAIL VERIFICATION' : 'MARKETING INTELLIGENCE FOR WHAT COMES NEXT'}</div><h2>${isVerify ? 'Your workspace is<br><em>almost ready.</em>' : 'Keep the signal.<br><em>Lose the noise.</em>'}</h2><p>${isVerify ? 'A verified account keeps your strategy context and intelligence private to you.' : 'A focused workflow for teams who need to make a better next move, with evidence and uncertainty in the same frame.'}</p><div class="auth-aside-line"></div><span class="auth-aside-note">STRATEGY → MARKET → AUDIENCE → OPPORTUNITY → CAMPAIGN</span></div>${content}</div><footer class="public-footer auth-footer"><span>© ${new Date().getFullYear()} MarketMind AI</span><button class="inline-link" type="button" data-route="landing">Back to home</button></footer></div></div>`;
+  return `<div class="public-page auth-page"><div class="auth-shell"><div class="auth-topbar"><a class="public-brand auth-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a>${themeToggleMarkup()}</div>${configNotice}<main class="auth-layout" id="main-content"><div class="auth-aside"><div class="eyebrow">${isVerify ? 'EMAIL VERIFICATION' : 'MARKETING INTELLIGENCE FOR WHAT COMES NEXT'}</div><h2>${isVerify ? 'Your workspace is<br><em>almost ready.</em>' : 'Keep the signal.<br><em>Lose the noise.</em>'}</h2><p>${isVerify ? 'A verified account keeps your strategy context and intelligence private to you.' : 'A focused workflow for teams who need to make a better next move, with evidence and uncertainty in the same frame.'}</p><div class="auth-aside-line"></div><span class="auth-aside-note">STRATEGY → MARKET → AUDIENCE → OPPORTUNITY → CAMPAIGN</span></div>${content}</main><footer class="public-footer auth-footer"><span>© ${new Date().getFullYear()} MarketMind AI</span>${legalLinks()}<button class="inline-link" type="button" data-route="landing">Back to home</button></footer></div></div>`;
+}
+
+function deleteAccountModal() {
+  const dialog = state.deleteAccount;
+  if (!dialog.open) return '';
+  const strategyCount = state.strategies.length;
+  return `<div class="feedback-overlay" data-action="close-delete-account"><section class="feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-account-title" data-delete-account-dialog><button class="modal-close" type="button" aria-label="${dialog.pending ? 'Close' : 'Cancel account deletion'}" data-action="close-delete-account">${icon('close', 17)}</button><div class="eyebrow">PERMANENT DELETION</div><h2 id="delete-account-title">${dialog.pending ? 'Finish deleting<br><em>your account.</em>' : 'Delete your<br><em>account?</em>'}</h2>${dialog.pending ? `<p class="delete-account-limits">Your earlier deletion did not finish. Saving is locked and stays locked until the deletion is finished. Enter your password to finish deleting your account and remaining workspace data.</p>` : ''}<p>This removes from your account and workspace:</p><ul class="delete-account-list"><li>Your MarketMind sign-in (${escapeHtml(state.auth.user?.email || 'this email')})</li><li>Your workspace, brand context, and ${strategyCount} saved ${strategyCount === 1 ? 'strategy' : 'strategies'} from the cloud</li><li>The local copy stored on this device</li></ul><p class="delete-account-limits">Already-collected server logs and aggregate analytics cannot be removed from here. Provider backups may retain copies; their retention period has not been verified. A minimal deletion marker (your account ID and the deletion date, no content) stays in the provider database to enforce the deletion. This cannot be undone.</p>${dialog.error ? `<div class="form-feedback error" role="alert">${escapeHtml(dialog.error)}</div>` : ''}<form id="delete-account-form" class="auth-form" novalidate><div class="field"><label for="delete-account-password">Your password</label><input id="delete-account-password" name="password" type="password" autocomplete="current-password" required placeholder="Confirms it is really you"></div><div class="field"><label for="delete-account-confirm">Type DELETE to confirm</label><input id="delete-account-confirm" name="confirm" type="text" autocomplete="off" required placeholder="DELETE"></div><button class="button button-danger button-wide" type="submit" ${dialog.working ? 'disabled' : ''}>${dialog.working ? 'Deleting…' : 'Permanently delete my account'}</button></form><button class="text-button centered" type="button" data-action="close-delete-account">${dialog.pending ? 'Close' : 'Cancel - keep my account'}</button></section></div>`;
 }
 
 function betaFeedbackModal() {
@@ -279,7 +330,98 @@ function accessRequestModal() {
   return `<div class="feedback-overlay" data-action="close-access-request"><section class="feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="access-request-title" data-access-request-dialog><button class="modal-close" type="button" aria-label="Close access request" data-action="close-access-request">${icon('close', 17)}</button><div class="eyebrow">INVITE-ONLY PILOT</div><h2 id="access-request-title">Request a pilot seat.</h2>${body}</section></div>`;
 }
 
+
+function onboardingModal() {
+  const onboarding = state.onboarding;
+  if (!onboarding) return '';
+  if (onboarding.view === 'sample') return sampleOverlay(onboarding);
+  if (onboarding.view === 'questions') return questionsOverlay(onboarding);
+  return `<div class="feedback-overlay onboarding-overlay" data-onboarding-overlay><section class="feedback-dialog onboarding-dialog" role="dialog" aria-modal="true" aria-labelledby="onboarding-title"><button class="modal-close" type="button" aria-label="Close setup" data-onboarding-action="dismiss">${icon('close', 17)}</button><div class="eyebrow">WELCOME TO MARKETMIND</div><h2 id="onboarding-title">Two quick ways in.</h2><p>Answer five taps' worth of questions and your workspace opens already filled in - or look around a finished example first. Nothing here starts research or spends anything.</p><div class="onboarding-choice-list"><button class="onboarding-choice" type="button" data-onboarding-action="choice-questions"><span class="onboarding-choice-mark">${icon('message', 17)}</span><span><strong>Answer five quick questions</strong><small>Your brand profile, workspace defaults and first brief get filled from your answers - all editable.</small></span>${icon('arrow', 15)}</button><button class="onboarding-choice" type="button" data-onboarding-action="choice-sample"><span class="onboarding-choice-mark">${icon('radar', 17)}</span><span><strong>Explore an example</strong><small>A complete sample workspace for a fictional brand. Fixed example data - no live research, nothing saved to you.</small></span>${icon('arrow', 15)}</button></div><button class="text-button centered" type="button" data-onboarding-action="choice-own">Start on my own</button></section></div>`;
+}
+
+function onboardingChip(question, label, selected) {
+  return `<button type="button" class="onboarding-chip ${selected ? 'selected' : ''}" aria-pressed="${selected}" data-onboarding-chip="${question}" data-value="${escapeHtml(label)}">${escapeHtml(label)}</button>`;
+}
+
+function questionsOverlay(onboarding) {
+  const { step, answers } = onboarding;
+  const dots = [0, 1, 2, 3, 4].map((i) => `<span class="onboarding-dot ${i < step || step === 5 ? 'done' : ''}"></span>`).join('');
+  let body = '';
+  if (step === 0) {
+    body = `<div class="onboarding-q">What are you building?</div><div class="onboarding-hint">A name and a rough category is enough for now.</div><div class="field"><label for="onboarding-brand">Brand or product name</label><input id="onboarding-brand" name="brand" maxlength="80" value="${escapeHtml(answers.brand)}" placeholder="e.g. Stride" data-onboarding-field="brand"></div><div class="onboarding-chips">${ONBOARDING_CATEGORIES.map((item) => onboardingChip('category', item, answers.category === item)).join('')}</div>`;
+  } else if (step === 1) {
+    body = `<div class="onboarding-q">What should your marketing do first?</div><div class="onboarding-hint">Pick the one that matters right now. You can change it later.</div><div class="onboarding-chips">${ONBOARDING_OBJECTIVES.map((option) => onboardingChip('objective', option.label, answers.objective === option.label)).join('')}</div>`;
+  } else if (step === 2) {
+    body = `<div class="onboarding-q">Who is it for?</div><div class="onboarding-hint">A rough idea is fine. MarketMind's research fills in the real depth later.</div><div class="onboarding-chips">${ONBOARDING_AUDIENCE_TYPES.map((item) => onboardingChip('audienceType', item, answers.audienceType === item)).join('')}</div><div class="field"><label for="onboarding-audience-detail">Anything specific? <span class="optional">OPTIONAL</span></label><input id="onboarding-audience-detail" name="audienceDetail" maxlength="120" value="${escapeHtml(answers.audienceDetail)}" placeholder="e.g. First-time founders in India" data-onboarding-field="audienceDetail"></div>`;
+  } else if (step === 3) {
+    body = `<div class="onboarding-q">Where does this matter?</div><div class="onboarding-hint">Trends and audience behavior are local, so this keeps the intelligence relevant.</div><div class="onboarding-chips">${ONBOARDING_MARKETS.map((item) => onboardingChip('market', item, answers.market === item)).join('')}</div>`;
+  } else if (step === 4) {
+    const starters = buildQuestionStarters(answers);
+    body = `<div class="onboarding-q">What's the question on your mind?</div><div class="onboarding-hint">Tap a starter built from your answers, or write your own.</div><div class="onboarding-starters">${starters.map((starter) => `<button type="button" class="onboarding-starter ${answers.question === starter ? 'selected' : ''}" aria-pressed="${answers.question === starter}" data-onboarding-starter="${escapeHtml(starter)}">${escapeHtml(starter)}</button>`).join('')}</div><div class="field"><label for="onboarding-question">Or write it your way</label><textarea id="onboarding-question" name="question" maxlength="600" rows="3" placeholder="What challenge, launch, or opportunity are you exploring?" data-onboarding-field="question">${escapeHtml(answers.question)}</textarea></div>`;
+  } else {
+    const prefill = buildOnboardingPrefill(answers);
+    const brandLine = [prefill.brand.name || 'Your brand', prefill.brand.industry].filter(Boolean).join(' · ');
+    const defaultsLine = [prefill.workspace.defaultObjective, prefill.workspace.defaultAudience, prefill.workspace.defaultMarket].filter(Boolean).join(' · ');
+    body = `<div class="onboarding-q">${prefill.brand.name ? `${escapeHtml(prefill.brand.name)} is ready.` : 'Your workspace is ready.'}</div><div class="onboarding-done-list"><div><strong>Brand profile</strong><span>${escapeHtml(brandLine)}</span></div><div><strong>Workspace defaults</strong><span>${escapeHtml(defaultsLine || 'Not set')}</span></div><div><strong>First brief drafted</strong><span>${escapeHtml(prefill.strategy.idea)}</span></div></div><div class="onboarding-hint">Everything above stays editable and is filled only from your answers. Research, audience claims and opportunities still come only from real runs that you start.</div>`;
+  }
+  const ready = step === 5 || onboardingStepReady(answers, step);
+  const nav = `<div class="onboarding-nav">${step > 0 && step < 5 ? `<button class="quiet-button" type="button" data-onboarding-action="back">Back</button>` : ''}${step < 4 ? `<button class="button button-primary" type="button" data-onboarding-action="next" ${ready ? '' : 'disabled'}>Next ${icon('arrow', 15)}</button>` : ''}${step === 4 ? `<button class="button button-primary" type="button" data-onboarding-action="next" ${ready ? '' : 'disabled'}>Review ${icon('arrow', 15)}</button>` : ''}${step === 5 ? `<button class="button button-primary" type="button" data-onboarding-action="finish">See my workspace ${icon('arrow', 15)}</button>` : ''}${step < 4 ? `<button class="text-button" type="button" data-onboarding-action="skip-step">Skip</button>` : ''}</div>`;
+  return `<div class="feedback-overlay onboarding-overlay" data-onboarding-overlay><section class="feedback-dialog onboarding-dialog" role="dialog" aria-modal="true" aria-labelledby="onboarding-title"><button class="modal-close" type="button" aria-label="Close setup" data-onboarding-action="dismiss">${icon('close', 17)}</button><div class="onboarding-steps" aria-hidden="true">${dots}</div><div class="eyebrow">QUICK SETUP · ${Math.min(step + 1, 5)} OF 5</div><h2 id="onboarding-title" class="onboarding-sr">Quick setup</h2>${body}${nav}</section></div>`;
+}
+
+function sampleFieldBox(label, value, placeholder) {
+  return `<div class="sample-field ${value ? 'filled' : ''}"><span class="sample-field-label">${escapeHtml(label)}</span><span>${escapeHtml(value || placeholder)}</span></div>`;
+}
+
+function sampleOverlay(onboarding) {
+  const sample = onboarding.sample;
+  const stage = sample.stage;
+  const unlocked = sampleStageUnlocked(sample);
+  const approvedCount = sample.claimStates.filter((claimState) => claimState === 'approved').length;
+  const stageChips = SAMPLE_STAGE_NAMES.map((name, index) => `<button type="button" class="onboarding-chip ${stage === index ? 'selected' : ''} ${unlocked[index] ? '' : 'locked'}" aria-disabled="${unlocked[index] ? 'false' : 'true'}" data-onboarding-action="sample-stage" data-stage="${index}">${escapeHtml(name)}</button>`).join('');
+  let body = '';
+  if (stage === 0) {
+    body = `<div class="onboarding-hint">The brief starts empty, exactly like the real form. One tap on the example fills it - no typing, no research spend.</div>${sampleFieldBox('Strategy question', sample.briefFilled ? SAMPLE_BRIEF.question : '', 'What challenge, launch, or opportunity are you exploring?')}${sampleFieldBox('Audience', sample.briefFilled ? SAMPLE_BRIEF.audience : '', 'e.g. First-time founders in India')}${sampleFieldBox('Market / region', sample.briefFilled ? SAMPLE_BRIEF.market : '', 'e.g. India')}${sampleFieldBox('Objective', sample.briefFilled ? SAMPLE_BRIEF.objective : '', 'Choose an objective')}${sample.briefFilled ? '' : `<button class="onboarding-starter" type="button" data-onboarding-action="sample-fill">Use this example - fills every field above</button>`}`;
+  } else if (stage === 1) {
+    body = `<div class="onboarding-hint">Example Market Intelligence: what a finished research run returns. Each signal keeps its evidence label - and each label here says it is simulated.</div><div class="sample-list">${SAMPLE_SIGNALS.map((signal) => `<div class="sample-card"><span class="sample-tag">Example signal</span><strong>${escapeHtml(signal.name)}</strong><span class="sample-evidence">${escapeHtml(signal.evidence)}</span></div>`).join('')}</div>`;
+  } else if (stage === 2) {
+    body = `<div class="onboarding-hint">Example Audience Intelligence. Claims wait for review, exactly like the real product - approve at least one to unlock the radar.</div><div class="sample-list">${SAMPLE_CLAIMS.map((claim, index) => `<div class="sample-card ${sample.claimStates[index] === 'rejected' ? 'dim' : ''}"><span class="sample-tag">Example claim · ${sample.claimStates[index] === 'pending' ? 'Needs review' : sample.claimStates[index] === 'approved' ? 'Approved' : 'Rejected'}</span><strong>${escapeHtml(claim.name)}</strong><span class="sample-evidence">${escapeHtml(claim.evidence)}</span><span class="sample-actions"><button type="button" class="sample-mini ${sample.claimStates[index] === 'approved' ? 'approve-on' : ''}" data-onboarding-action="sample-claim" data-index="${index}" data-decision="approved">Approve</button><button type="button" class="sample-mini ${sample.claimStates[index] === 'rejected' ? 'reject-on' : ''}" data-onboarding-action="sample-claim" data-index="${index}" data-decision="rejected">Reject</button></span></div>`).join('')}</div>${approvedCount === 0 ? `<div class="onboarding-hint">Radar stays locked until you approve a claim - the same gate as the real workspace.</div>` : ''}`;
+  } else if (stage === 3) {
+    body = `<div class="onboarding-hint">Example Opportunity Radar: ranked directions built from the research and your approved claims. Select one to hand to the campaign stage.</div><div class="sample-list">${SAMPLE_OPPORTUNITIES.map((opportunity, index) => `<button type="button" class="sample-card opp-selectable ${sample.selectedOpportunity === index ? 'selected' : ''}" aria-pressed="${sample.selectedOpportunity === index}" data-onboarding-action="sample-opp" data-index="${index}"><span class="sample-tag">Example opportunity · Confidence: ${escapeHtml(opportunity.confidence)}${sample.selectedOpportunity === index ? ' · Selected' : ''}</span><strong>${escapeHtml(opportunity.name)}</strong><span class="sample-detail">${escapeHtml(opportunity.thesis)}</span><span class="sample-evidence">${escapeHtml(opportunity.scores)}</span></button>`).join('')}</div>${sample.selectedOpportunity === null ? `<div class="onboarding-hint">Select an opportunity to continue - the campaign stage builds only from a real selection.</div>` : ''}`;
+  } else {
+    body = `<div class="onboarding-hint">Example Campaign Strategy, built from "${escapeHtml(SAMPLE_OPPORTUNITIES[sample.selectedOpportunity ?? 0].name)}". In the real product every line links back to the evidence behind it.</div><div class="sample-list">${SAMPLE_CAMPAIGN.map((card) => `<div class="sample-card"><span class="sample-tag">${escapeHtml(card.tag)}</span><strong>${escapeHtml(card.name)}</strong><span class="sample-detail">${escapeHtml(card.detail)}</span></div>`).join('')}</div><div class="onboarding-hint">That is a complete workspace. Everything you tapped through was fixed example content - a real workspace builds this from live research that you start.</div>`;
+  }
+  const nav = `<div class="onboarding-nav">${stage > 0 ? `<button class="quiet-button" type="button" data-onboarding-action="sample-back">Back</button>` : ''}${stage === 0 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${sample.briefFilled ? '' : 'disabled'}>Run example research ${icon('arrow', 15)}</button>` : ''}${stage === 1 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next">Review audience claims ${icon('arrow', 15)}</button>` : ''}${stage === 2 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${approvedCount > 0 ? '' : 'disabled'}>Open the radar ${icon('arrow', 15)}</button>` : ''}${stage === 3 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${sample.selectedOpportunity !== null ? '' : 'disabled'}>Build campaign direction ${icon('arrow', 15)}</button>` : ''}<button class="text-button" type="button" data-onboarding-action="sample-leave">Leave example</button></div>`;
+  return `<div class="feedback-overlay onboarding-overlay" data-onboarding-overlay><section class="feedback-dialog onboarding-dialog sample-dialog" role="dialog" aria-modal="true" aria-labelledby="onboarding-title"><button class="modal-close" type="button" aria-label="Leave example" data-onboarding-action="sample-leave">${icon('close', 17)}</button><div class="sample-banner">SAMPLE WORKSPACE · FIXED EXAMPLE DATA · NOT LIVE RESEARCH</div><h2 id="onboarding-title" class="sample-title">Stride - a running app</h2><div class="onboarding-chips sample-stages" aria-label="Example stages">${stageChips}</div>${body}${nav}</section></div>`;
+}
+
+// Landing motion is loaded on demand so auth pages and the workspace never
+// pay for it. Every render tears down the previous instance (listeners,
+// observers and the animation loop) before the DOM is replaced.
+let landingMotionTeardown = null;
+function teardownLandingMotion() {
+  if (landingMotionTeardown) { try { landingMotionTeardown(); } catch { /* already detached */ } }
+  landingMotionTeardown = null;
+}
+function mountLandingMotion(landing) {
+  landing.querySelectorAll('[data-scroll-to]').forEach((element) => element.addEventListener('click', (event) => {
+    const target = document.getElementById(element.dataset.scrollTo);
+    if (!target) return;
+    event.preventDefault();
+    document.body.classList.remove('public-nav-open');
+    target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  }));
+  import('./landing-motion.js').then(({ mountLanding }) => {
+    if (!landing.isConnected) return;
+    teardownLandingMotion();
+    landingMotionTeardown = mountLanding(landing);
+  }).catch(() => landing.classList.add('lx-static'));
+}
+
 function renderPublic() {
+  teardownLandingMotion();
+  if (state.page === 'verify-email' && state.auth.status === 'signed-in-unverified') startVerificationWatcher();
+  else stopVerificationWatcher();
   root.innerHTML = state.page === 'landing' ? landingPage() : authPage(state.page);
   attachPublicEvents();
 }
@@ -292,9 +434,61 @@ function attachThemeEvents() {
   updateThemeControls();
 }
 
-function setAuthFeedback(type, message) {
+// Stored research can come from older app versions, imports, or a tampered
+// local copy: only ever link out to http(s) URLs.
+function safeExternalUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '#';
+  } catch {
+    return '#';
+  }
+}
+
+function isPlausibleEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
+}
+
+// Error banners belong to the form that produced them. Success and info
+// notices (for example "Verification email sent") may carry to the next page.
+function clearStaleAuthFeedback(nextRoute) {
+  if (!state.auth.feedback) return;
+  if (state.auth.feedback.type === 'error' || nextRoute !== 'verify-email') state.auth.feedback = null;
+}
+
+function setAuthFeedback(type, message, focusField = '') {
   state.auth.feedback = { type, message };
   render();
+  if (focusField) document.querySelector(`#${focusField}`)?.focus();
+}
+
+let verificationWatcher = null;
+let resendCooldownUntil = 0;
+
+function stopVerificationWatcher() {
+  if (verificationWatcher) {
+    window.clearInterval(verificationWatcher);
+    verificationWatcher = null;
+  }
+}
+
+function startVerificationWatcher() {
+  stopVerificationWatcher();
+  if (state.auth.status !== 'signed-in-unverified') return;
+  const email = state.auth.user?.email || state.auth.pendingEmail || '';
+  if (!email) return;
+  verificationWatcher = window.setInterval(async () => {
+    if (state.auth.status !== 'signed-in-unverified') { stopVerificationWatcher(); return; }
+    try {
+      const { data, error } = await authService.refreshUser();
+      const user = data?.user;
+      if (!error && user && isVerifiedUser(user)) {
+        stopVerificationWatcher();
+        await applyAuthState(data.session, user);
+        return;
+      }
+    } catch { /* keep polling; the resend button stays available */ }
+  }, 5000);
 }
 
 function resetAccountState(userId) {
@@ -313,6 +507,7 @@ function resetAccountState(userId) {
   state.audienceEditingClaimId = state.audienceValidationClaimId = null;
   state.betaFeedback = { open: false, sending: false, error: null };
   state.accessRequest = { open: false, sending: false, sent: false, error: null };
+  state.deleteAccount = { open: false, working: false, error: null };
 }
 
 async function loadCloudWorkspace() {
@@ -327,6 +522,18 @@ async function loadCloudWorkspace() {
     if (!client || !state.auth.user?.id) throw new Error('Workspace persistence is not configured yet.');
     const repository = createWorkspaceRepository({ client, userId: account.userId, isCurrent: current });
     state.cloud.repository = repository;
+    if (await repository.isDeletionPending()) {
+      if (!current()) return;
+      // A previous deletion wrote the server-side tombstone but did not
+      // finish: the sign-in still exists, the workspace may already be gone,
+      // and saves are locked. Offer to finish instead of loading or
+      // recreating anything.
+      state.cloud.status = 'ready';
+      state.deleteAccount = { open: true, working: false, error: null, pending: true };
+      state.page = 'workspace';
+      render();
+      return;
+    }
     let workspace = await repository.getWorkspace();
     const strategies = await repository.getStrategies();
     if (!current()) return;
@@ -356,7 +563,7 @@ async function loadCloudWorkspace() {
     state.cloud.repository = null;
     state.cloud.error = error;
     state.auth.status = 'signed-in';
-    state.auth.feedback = { type: 'error', message: 'Your account is signed in, but the workspace could not be loaded. Check the Firebase Firestore rules and try again.' };
+    state.auth.feedback = { type: 'error', message: 'Your account is signed in, but your workspace could not be loaded. Check your connection and try again in a moment.' };
     state.page = 'workspace';
     render();
   }
@@ -376,6 +583,7 @@ async function applyAuthState(session, user = session?.user || null) {
     const decision = decideAuthRoute(state.page, null);
     state.page = decision.route;
     state.auth.redirectTo = decision.redirectTo || state.auth.redirectTo || null;
+    if (state.page === 'sign-in' && state.auth.redirectTo) state.auth.feedback = { type: 'info', message: 'Sign in to open your workspace.' };
     if (window.location.hash !== `#${state.page}`) window.history.replaceState(null, '', `#${state.page}`);
     render();
     return;
@@ -398,6 +606,8 @@ async function applyAuthState(session, user = session?.user || null) {
     return;
   }
   state.auth.status = 'signed-in';
+  state.auth.actionError = null;
+  state.auth.actionSuccess = null;
   await loadCloudWorkspace();
 }
 
@@ -437,31 +647,7 @@ function attachMigrationEvents() {
 function attachPublicEvents() {
   attachThemeEvents();
   const landing = document.querySelector('.landing-page');
-  if (landing && !landing.querySelector('.decision-map')) {
-    landing.querySelector('.landing-intro')?.insertAdjacentHTML('afterend', landingVisualMap());
-  }
-  // The visual map is the single landing-page walkthrough; remove the older
-  // card strip that preceded it so visitors do not see the journey twice.
-  landing?.querySelector('.workflow-section')?.remove();
-  if (landing && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    landing.classList.add('motion-ready');
-    const revealables = landing.querySelectorAll('.landing-intro, .decision-map, .workflow-card, .capabilities-section, .capability-card, .evidence-section, .landing-preview, .landing-cta');
-    if ('IntersectionObserver' in window) {
-      const observer = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          entry.target.classList.add('is-visible');
-          observer.unobserve(entry.target);
-        });
-      }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' });
-      revealables.forEach((element) => {
-        element.classList.add('motion-reveal');
-        observer.observe(element);
-      });
-    } else {
-      revealables.forEach((element) => element.classList.add('is-visible'));
-    }
-  }
+  if (landing) mountLandingMotion(landing);
   document.querySelectorAll('[data-route]').forEach((element) => element.addEventListener('click', (event) => {
     if (element.tagName === 'A') event.preventDefault();
     navigate(element.dataset.route);
@@ -479,9 +665,11 @@ function attachPublicEvents() {
     const email = String(data.get('email') || '').trim();
     const password = String(data.get('password') || '');
     const confirmPassword = String(data.get('confirmPassword') || '');
-    if (!email || !email.includes('@')) return setAuthFeedback('error', 'Enter a valid email address.');
-    if (password.length < 8) return setAuthFeedback('error', 'Use a password with at least 8 characters.');
-    if (state.page === 'sign-up' && password !== confirmPassword) return setAuthFeedback('error', 'Passwords do not match.');
+    state.auth.pendingEmail = email;
+    if (!isPlausibleEmail(email)) return setAuthFeedback('error', 'Enter a valid email address.', 'auth-email');
+    if (state.page === 'sign-up' && password.length < 8) return setAuthFeedback('error', 'Use a password with at least 8 characters.', 'auth-password');
+    if (state.page !== 'sign-up' && !password) return setAuthFeedback('error', 'Enter your password.', 'auth-password');
+    if (state.page === 'sign-up' && password !== confirmPassword) return setAuthFeedback('error', 'Passwords do not match.', 'auth-password-confirm');
     const submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
     state.auth.pendingEmail = email;
@@ -516,7 +704,8 @@ function attachPublicEvents() {
   document.querySelector('#forgot-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const email = String(new FormData(event.currentTarget).get('email') || '').trim();
-    if (!email || !email.includes('@')) return setAuthFeedback('error', 'Enter a valid email address.');
+    state.auth.pendingEmail = email;
+    if (!isPlausibleEmail(email)) return setAuthFeedback('error', 'Enter a valid email address.', 'auth-email');
     const submit = event.currentTarget.querySelector('[type="submit"]');
     submit.disabled = true;
     try {
@@ -533,8 +722,8 @@ function attachPublicEvents() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const password = String(data.get('password') || '');
-    if (password.length < 8) return setAuthFeedback('error', 'Use a password with at least 8 characters.');
-    if (password !== String(data.get('confirmPassword') || '')) return setAuthFeedback('error', 'Passwords do not match.');
+    if (password.length < 8) return setAuthFeedback('error', 'Use a password with at least 8 characters.', 'auth-password');
+    if (password !== String(data.get('confirmPassword') || '')) return setAuthFeedback('error', 'Passwords do not match.', 'auth-password-confirm');
     const submit = event.currentTarget.querySelector('[type="submit"]');
     submit.disabled = true;
     try {
@@ -552,11 +741,16 @@ function attachPublicEvents() {
   document.querySelector('[data-auth-action="resend"]')?.addEventListener('click', async (event) => {
     const email = state.auth.pendingEmail;
     if (!email) return setAuthFeedback('error', 'Enter your email on the sign-in screen so we know where to send the verification link.');
+    if (Date.now() < resendCooldownUntil) {
+      const wait = Math.ceil((resendCooldownUntil - Date.now()) / 1000);
+      return setAuthFeedback('error', `The last link is still on its way. You can resend again in ${wait}s.`);
+    }
     event.currentTarget.disabled = true;
     try {
       const { error } = await authService.resendVerification(email);
       if (error) throw error;
-      setAuthFeedback('success', 'A fresh verification link is on its way.');
+      resendCooldownUntil = Date.now() + 60000;
+      setAuthFeedback('success', 'A fresh verification link is on its way. This page watches for it and opens the workspace the moment you verify.');
     } catch (error) {
       event.currentTarget.disabled = false;
       setAuthFeedback('error', authErrorMessage(error));
@@ -566,7 +760,7 @@ function attachPublicEvents() {
 
 function renderShell(content) {
   const brandName = state.workspace.workspaceName || state.brand.name || 'Your workspace';
-  const workspaceSyncNotice = state.cloud.error ? `<div class="config-notice workspace-sync-notice" role="alert">${icon('sparkles', 15)}<span>Your account is signed in, but workspace sync is unavailable. Check the Firebase Firestore rules, then <button class="inline-link" type="button" data-action="retry-cloud">retry the connection</button>.</span></div>` : '';
+  const workspaceSyncNotice = state.cloud.error ? `<div class="config-notice workspace-sync-notice" role="alert">${icon('alert', 15)}<span>Your account is signed in, but workspace sync is unavailable right now. Changes stay on this device until you <button class="inline-link" type="button" data-action="retry-cloud">retry the connection</button>.</span></div>` : '';
   root.innerHTML = sanitizeProductCopy(`
     <div class="app-shell">
       <aside class="sidebar" id="sidebar">
@@ -580,12 +774,12 @@ function renderShell(content) {
             <div class="workspace-copy"><strong>${escapeHtml(brandName)}</strong><span>${escapeHtml(state.auth.user?.email || 'Workspace account')}</span></div>
             ${icon('chevron', 15)}
             </summary>
-            <div class="account-popover"><button type="button" data-route="workspace">${icon('settings', 15)} Workspace settings</button><button type="button" data-route="brand">${icon('message', 15)} Brand voice</button><button type="button" data-action="open-feedback">${icon('message', 15)} Send beta feedback</button><div class="account-popover-rule"></div><button type="button" data-auth-action="sign-out">${icon('arrow', 15)} Sign out</button></div>
+            <div class="account-popover"><button type="button" data-route="history">${icon('grid', 15)} Strategy history</button><button type="button" data-route="workspace">${icon('settings', 15)} Workspace settings</button><button type="button" data-route="brand">${icon('message', 15)} Brand voice</button><button type="button" data-action="open-feedback">${icon('message', 15)} Send beta feedback</button><div class="account-popover-rule"></div><button type="button" data-auth-action="sign-out">${icon('arrow', 15)} Sign out</button></div>
           </details>
-        <div class="journey-intro"><div class="eyebrow">YOUR JOURNEY</div><p>Move from a question to a clearer next move.</p></div>
+        ${sidebarNav()}
         <div class="sidebar-bottom">
           <div class="sidebar-rule"></div>
-          <button class="sidebar-help" type="button" data-action="help">${icon('book', 16)} <span>Read the product guide</span></button>
+          <button class="sidebar-help" type="button" data-action="help">${icon('book', 16)} <span>Tour the example workspace</span></button>
           <div class="sidebar-footer"><span>MARKETMIND AI</span><span>v0.5</span></div>
         </div>
       </aside>
@@ -594,13 +788,31 @@ function renderShell(content) {
         <header class="topbar">
           <button class="mobile-menu" type="button" aria-label="Open navigation" data-action="open-menu">☰</button>
           <div class="breadcrumb"><span>${escapeHtml(brandName)}</span><span class="breadcrumb-separator">/</span><strong>${escapeHtml(pageLabel(state.page))}</strong></div>
-          <div class="topbar-actions">${themeToggleMarkup()}<button class="icon-button" type="button" aria-label="Open help" data-action="help">?</button><div class="topbar-divider"></div><button class="profile-avatar profile-avatar-button" type="button" data-route="workspace" aria-label="Open workspace settings">${escapeHtml(initials(state.brand.name || state.auth.user?.email))}</button></div>
+          <div class="topbar-actions">${themeToggleMarkup()}<button class="icon-button" type="button" aria-label="Help and feedback" title="Help and feedback" data-action="open-feedback">?</button><div class="topbar-divider"></div><button class="profile-avatar profile-avatar-button" type="button" data-route="workspace" aria-label="Open workspace settings">${escapeHtml(initials(state.brand.name || state.auth.user?.email))}</button></div>
         </header>
-        <div class="page-wrap">${workspaceSyncNotice}${progressionRail()}${content}</div>
+        <div class="page-wrap">${workspaceSyncNotice}${brandPinNotice()}${state.page === 'history' ? '' : progressionRail()}${content}</div>
       </main>
-      <div id="toast-region" class="toast-region" aria-live="polite"></div>${betaFeedbackModal()}${accessRequestModal()}
+      <div id="toast-region" class="toast-region" aria-live="polite"></div>${deleteAccountModal()}${betaFeedbackModal()}${accessRequestModal()}${onboardingModal()}
     </div>`);
   attachGlobalEvents();
+}
+
+// Persistent sidebar navigation: the five stages with their live status,
+// plus the library pages. Locked stages explain why instead of hiding.
+function sidebarNav() {
+  const statuses = journeyState();
+  const link = (route, label, iconName, extra = '') => `<button class="side-link${state.page === route ? ' is-active' : ''}" type="button" data-route="${route}"${state.page === route ? ' aria-current="page"' : ''}>${icon(iconName, 15)}<span>${label}</span>${extra}</button>`;
+  const stages = JOURNEY_STAGES.map((stage, index) => {
+    const status = statuses[index] || {};
+    const active = state.page === stage.id;
+    const badge = status.needsReview ? `<em class="side-badge review" title="Needs review">${icon('clock', 11)}</em>` : status.complete ? `<em class="side-badge done" title="Complete">${icon('check', 11)}</em>` : status.unlocked ? '' : `<em class="side-badge locked" title="Locked">${icon('lock', 11)}</em>`;
+    return `<button class="side-link side-stage${active ? ' is-active' : ''}${status.unlocked ? '' : ' is-locked'}" type="button" data-route="${stage.id}" ${status.unlocked ? '' : 'disabled'}${active ? ' aria-current="page"' : ''}><span class="side-num">0${index + 1}</span><span>${stage.label}</span>${badge}</button>`;
+  }).join('');
+  return `<nav class="side-nav" aria-label="Workspace">
+    ${link('dashboard', 'Dashboard', 'grid')}
+    <div class="side-group"><div class="eyebrow">Your journey</div>${stages}</div>
+    <div class="side-group"><div class="eyebrow">Library</div>${link('history', 'Strategy history', 'clock')}${link('brand', 'Brand voice', 'message')}${link('workspace', 'Workspace settings', 'settings')}</div>
+  </nav>`;
 }
 
 function pageLabel(page) {
@@ -608,7 +820,7 @@ function pageLabel(page) {
 }
 
 const JOURNEY_STAGES = [
-  { id: 'strategy', short: 'Strategy', label: 'Strategy brief', icon: 'sparkles' },
+  { id: 'strategy', short: 'Strategy', label: 'Strategy brief', icon: 'book' },
   { id: 'research', short: 'Market', label: 'Market intelligence', icon: 'radar' },
   { id: 'audience', short: 'Audience', label: 'Audience intelligence', icon: 'message' },
   { id: 'radar', short: 'Radar', label: 'Opportunity radar', icon: 'radar' },
@@ -616,9 +828,16 @@ const JOURNEY_STAGES = [
 ];
 
 function journeyState() {
-  const strategy = state.strategy || {};
+  // Progression reflects saved work only: an in-memory brief draft (for
+  // example the onboarding prefill) must not mark a stage complete before
+  // the user saves it or starts research.
+  const saved = state.strategies.find((item) => item.id === state.strategy?.id);
+  const strategy = saved || {};
   const hasBrief = Boolean(strategy.idea?.trim() && strategy.market?.trim());
-  const hasResearch = Boolean(strategy.research?.meta?.researchedAt || strategy.research?.sources?.length);
+  const researchStatus = researchStageStatus(strategy.research);
+  const hasResearch = researchStatus === 'complete';
+  const qualityBlocked = researchNeedsReview(strategy.research);
+  const researchPartial = researchStatus === 'partial';
   const hasAudience = Boolean(strategy.audienceInsights);
   const hasReviewedAudience = getRadarEligibleAudienceItems(strategy.audienceInsights, strategy.research).length > 0;
   const hasOpportunity = Boolean(strategy.selectedOpportunityId);
@@ -627,10 +846,10 @@ function journeyState() {
   const review = journeyStageReview(strategy);
   return [
     { unlocked: true, complete: hasBrief, needsReview: false },
-    { unlocked: hasBrief, complete: hasResearch, needsReview: hasResearch && review.research },
-    { unlocked: hasBrief, complete: hasAudience, needsReview: hasAudience && review.audience },
-    { unlocked: hasReviewedAudience, complete: radarComplete, needsReview: radarComplete && review.radar },
-    { unlocked: hasOpportunity, complete: hasCampaign, needsReview: hasCampaign && review.campaign },
+    { unlocked: hasBrief, complete: hasResearch, needsReview: researchPartial || (hasResearch && review.research) },
+    { unlocked: hasBrief && !qualityBlocked, complete: hasAudience, needsReview: hasAudience && (review.audience || qualityBlocked) },
+    { unlocked: hasReviewedAudience && !qualityBlocked, complete: radarComplete, needsReview: radarComplete && (review.radar || qualityBlocked) },
+    { unlocked: hasOpportunity && !qualityBlocked, complete: hasCampaign, needsReview: hasCampaign && (review.campaign || qualityBlocked) },
   ];
 }
 
@@ -647,8 +866,10 @@ function progressionRail() {
   const current = journeyCurrentStage();
   const nextLocked = statuses.findIndex((item) => !item.unlocked);
   const reviewStages = JOURNEY_STAGES.filter((stage, index) => statuses[index]?.needsReview);
+  const nextActionIndex = statuses.findIndex((item) => item.needsReview || (item.unlocked && !item.complete));
   const lockedCopy = ['Start with a strategy question and market.', 'Save a strategy brief first.', 'Complete audience intelligence first.', 'Approve or validate a source-backed audience claim first.', 'Select an opportunity from the radar first.'];
-  return `<section class="progression-wrap" aria-label="Strategy progression"><div class="progression-header"><div><div class="eyebrow">YOUR PROGRESSION</div><p>Build confidence one connected stage at a time.</p></div><span class="progression-count">${statuses.filter((item) => item.complete && !item.needsReview).length} / ${JOURNEY_STAGES.length} complete</span></div><div class="progression-rail" role="list">${JOURNEY_STAGES.map((stage, index) => { const status = statuses[index]; const isCurrent = stage.id === current; const stateClass = status.complete ? (status.needsReview ? 'needs-review' : 'complete') : status.unlocked ? 'available' : 'locked'; return `<button class="progression-stage ${stateClass} ${isCurrent ? 'current' : ''}" type="button" data-route="${stage.id}" ${status.unlocked ? '' : 'disabled'} aria-current="${isCurrent ? 'step' : 'false'}" aria-label="${stage.label}${status.complete ? (status.needsReview ? ', needs review after newer intelligence' : ', completed') : status.unlocked ? ', available' : `, locked. ${lockedCopy[Math.min(index, lockedCopy.length - 1)]}`}" title="${status.needsReview ? `${stage.label} needs review after newer intelligence` : status.unlocked ? stage.label : lockedCopy[Math.min(index, lockedCopy.length - 1)]}"><span class="progression-number">${status.complete ? (status.needsReview ? icon('clock', 12) : icon('check', 13)) : `0${index + 1}`}</span><span class="progression-stage-copy"><strong>${stage.short}</strong><small>${status.complete ? (status.needsReview ? 'Needs review' : 'Complete') : status.unlocked ? (isCurrent ? 'In progress' : 'Available') : 'Locked'}</small></span><span class="progression-icon">${icon(stage.icon, 15)}</span></button>${index < JOURNEY_STAGES.length - 1 ? `<span class="progression-connector ${statuses[index + 1].unlocked ? 'active' : ''}" aria-hidden="true"></span>` : ''}`; }).join('')}</div>${nextLocked >= 0 ? `<div class="progression-helper"><span class="helper-lock">${icon('lock', 13)}</span><span><strong>Next up: ${JOURNEY_STAGES[nextLocked].label}</strong> · ${lockedCopy[Math.min(nextLocked, lockedCopy.length - 1)]}</span><button class="inline-link" type="button" data-route="${nextLocked === 0 ? 'strategy' : JOURNEY_STAGES[Math.max(0, nextLocked - 1)].id}">${nextLocked === 0 ? 'Begin' : 'Continue previous stage'} ${icon('arrow', 13)}</button></div>` : (reviewStages.length ? `<div class="progression-helper stale"><span class="helper-lock">${icon('clock', 13)}</span><span><strong>${reviewStages.map((stage) => stage.label).join(' and ')}</strong> ${reviewStages.length === 1 ? 'needs' : 'need'} review: newer intelligence was added later.</span><button class="inline-link" type="button" data-route="${reviewStages[0].id}">Review ${reviewStages[0].short} ${icon('arrow', 13)}</button></div>` : `<div class="progression-helper ready"><span class="helper-lock">${icon('check', 13)}</span><span><strong>Your intelligence path is complete.</strong> Revisit any stage to keep refining the direction.</span></div>`)}</section>`;
+  const actionCopy = ['Add your strategy question and market.', 'Run market research to ground this brief.', 'Build the audience picture for this brief.', 'Open the radar and select an opportunity.', 'Develop the campaign strategy.'];
+  return `<section class="progression-wrap" aria-label="Strategy progression"><div class="progression-header"><div><div class="eyebrow">YOUR PROGRESSION</div><p>Build confidence one connected stage at a time.</p></div><span class="progression-count">${statuses.filter((item) => item.complete && !item.needsReview).length} / ${JOURNEY_STAGES.length} complete</span></div><div class="progression-rail" role="list">${JOURNEY_STAGES.map((stage, index) => { const status = statuses[index]; const isCurrent = stage.id === current; const stateClass = status.needsReview ? 'needs-review' : status.complete ? 'complete' : status.unlocked ? 'available' : 'locked'; return `<button class="progression-stage ${stateClass} ${isCurrent ? 'current' : ''}" type="button" data-route="${stage.id}" ${status.unlocked ? '' : 'disabled'} aria-current="${isCurrent ? 'step' : 'false'}" aria-label="${stage.label}${status.complete ? (status.needsReview ? ', needs review after newer intelligence' : ', completed') : status.unlocked ? ', available' : `, locked. ${lockedCopy[Math.min(index, lockedCopy.length - 1)]}`}" title="${status.needsReview ? `${stage.label} needs review after newer intelligence` : status.unlocked ? stage.label : lockedCopy[Math.min(index, lockedCopy.length - 1)]}"><span class="progression-number">${status.complete ? (status.needsReview ? icon('clock', 12) : icon('check', 13)) : `0${index + 1}`}</span><span class="progression-stage-copy"><strong>${stage.short}</strong><small>${status.needsReview ? 'Needs review' : status.complete ? 'Complete' : status.unlocked ? (isCurrent ? 'In progress' : 'Available') : 'Locked'}</small></span><span class="progression-icon">${icon(stage.icon, 15)}</span></button>${index < JOURNEY_STAGES.length - 1 ? `<span class="progression-connector ${statuses[index + 1].unlocked ? 'active' : ''}" aria-hidden="true"></span>` : ''}`; }).join('')}</div>${nextActionIndex >= 0 ? (statuses[nextActionIndex].needsReview ? `<div class="progression-helper stale"><span class="helper-lock">${icon('clock', 13)}</span><span><strong>${JOURNEY_STAGES[nextActionIndex].label}</strong> needs review before you build on it.</span><button class="inline-link" type="button" data-route="${JOURNEY_STAGES[nextActionIndex].id}">Review ${JOURNEY_STAGES[nextActionIndex].short} ${icon('arrow', 13)}</button></div>` : `<div class="progression-helper"><span class="helper-lock">${icon('arrow', 13)}</span><span><strong>Next up: ${JOURNEY_STAGES[nextActionIndex].label}</strong> · ${actionCopy[Math.min(nextActionIndex, actionCopy.length - 1)]}</span><button class="inline-link" type="button" data-route="${JOURNEY_STAGES[nextActionIndex].id}">Continue ${JOURNEY_STAGES[nextActionIndex].short} ${icon('arrow', 13)}</button></div>`) : (nextLocked >= 0 ? `<div class="progression-helper"><span class="helper-lock">${icon('lock', 13)}</span><span><strong>Next up: ${JOURNEY_STAGES[nextLocked].label}</strong> · ${lockedCopy[Math.min(nextLocked, lockedCopy.length - 1)]}</span><button class="inline-link" type="button" data-route="${nextLocked === 0 ? 'strategy' : JOURNEY_STAGES[Math.max(0, nextLocked - 1)].id}">${nextLocked === 0 ? 'Begin' : 'Continue previous stage'} ${icon('arrow', 13)}</button></div>` : (reviewStages.length ? `<div class="progression-helper stale"><span class="helper-lock">${icon('clock', 13)}</span><span><strong>${reviewStages.map((stage) => stage.label).join(' and ')}</strong> ${reviewStages.length === 1 ? 'needs' : 'need'} review: newer intelligence was added later.</span><button class="inline-link" type="button" data-route="${reviewStages[0].id}">Review ${reviewStages[0].short} ${icon('arrow', 13)}</button></div>` : `<div class="progression-helper ready"><span class="helper-lock">${icon('check', 13)}</span><span><strong>Your intelligence path is complete.</strong> Revisit any stage to keep refining the direction.</span></div>`))}</section>`;
 }
 
 function migrationPage() {
@@ -662,16 +883,19 @@ function sectionEyebrow(number, label, detail = '') {
 
 function dashboardPage() {
   const recent = state.strategies.slice(0, 3);
-  const active = state.strategies[0] || null;
+  // Anchor the intelligence path to the currently open project, matching the
+  // progression rail, and fall back to the most recently updated one.
+  const active = state.strategies.find((item) => item.id === state.strategy?.id) || state.strategies[0] || null;
   const brandReady = Boolean(state.brand.name || state.brand.description || state.brand.industry || state.brand.audience);
-  const researchReady = Boolean(active?.research?.meta?.researchedAt);
+  const activeResearchStatus = researchStageStatus(active?.research);
+  const researchReady = activeResearchStatus === 'complete';
   const audienceReady = Boolean(active?.audienceInsights);
   const audienceReview = getAudienceReviewSummary(active?.audienceInsights);
   const radarReady = getRadarEligibleAudienceItems(active?.audienceInsights, active?.research).length > 0 && (Boolean(active?.opportunityRadar?.opportunities?.length) || active?.opportunityRadar?.meta?.status === 'ready');
   const campaignReady = active?.campaignStrategy?.meta?.status === 'ready';
   const intelligenceSteps = [
     { route: 'strategy', number: '01', label: 'Strategy brief', detail: state.strategies.length ? `${state.strategies.length} saved ${state.strategies.length === 1 ? 'brief' : 'briefs'}` : 'Start with a clear question', ready: state.strategies.length > 0 },
-    { route: 'research', number: '02', label: 'Market intelligence', detail: researchReady ? `${active.research.sources?.length || 0} sources · ${capitalize(active.research.meta?.aiStatus || 'limited')}` : 'Not started', ready: researchReady },
+    { route: 'research', number: '02', label: 'Market intelligence', detail: researchReady ? `${active.research.sources?.length || 0} sources · ${capitalize(active.research.meta?.aiStatus || 'limited')}` : activeResearchStatus === 'partial' ? 'Partial run · needs review' : 'Not started', ready: researchReady },
     { route: 'audience', number: '03', label: 'Audience intelligence', detail: audienceReady ? `${audienceReview.reviewedCount}/${audienceReview.total} claims reviewed` : 'Not started', ready: audienceReady },
     { route: 'radar', number: '04', label: 'Opportunity radar', detail: radarReady ? (active.opportunityRadar.opportunities?.length ? `${active.opportunityRadar.opportunities.length} openings surfaced` : 'Analysis saved') : 'Not started', ready: radarReady },
     { route: 'campaigns', number: '05', label: 'Campaign strategy', detail: campaignReady ? 'Strategy saved' : 'Not started', ready: campaignReady },
@@ -681,22 +905,22 @@ function dashboardPage() {
       <div class="page-header dashboard-header"><div><div class="eyebrow">${greeting()} · WORKSPACE</div><h1>What should we<br><em>figure out today?</em></h1><p>Turn what's happening in the market into what your brand should do next.</p></div><button class="button button-primary" type="button" data-route="strategy" data-new-strategy="true">${icon('plus', 17)} New strategy</button></div>
       <section class="hero-panel">
         <div class="hero-copy"><div class="status-kicker"><span class="status-pulse"></span> YOUR STRATEGY WORKSPACE</div><h2>From a sharp question<br>to a <span>clear direction.</span></h2><p>Start with what's on your mind. MarketMind will keep your brand context close as the intelligence layer grows.</p><button class="text-button" type="button" data-route="strategy" data-new-strategy="true">Start a new strategy ${icon('arrow', 16)}</button></div>
-        <div class="hero-diagram" aria-label="MarketMind workflow diagram"><div class="diagram-orbit orbit-one"></div><div class="diagram-orbit orbit-two"></div><div class="diagram-core">${icon('sparkles', 24)}<span>YOUR<br>QUESTION</span></div><div class="diagram-node node-top">MARKET<br>SIGNALS</div><div class="diagram-node node-right">AUDIENCE<br>CONTEXT</div><div class="diagram-node node-bottom">NEXT<br>MOVE</div><div class="diagram-line line-a"></div><div class="diagram-line line-b"></div><div class="diagram-line line-c"></div></div>
+        <div class="hero-diagram" aria-label="MarketMind workflow diagram"><div class="diagram-orbit orbit-one"></div><div class="diagram-orbit orbit-two"></div><div class="diagram-core">${icon('message', 24)}<span>YOUR<br>QUESTION</span></div><div class="diagram-node node-top">MARKET<br>SIGNALS</div><div class="diagram-node node-right">AUDIENCE<br>CONTEXT</div><div class="diagram-node node-bottom">NEXT<br>MOVE</div><div class="diagram-line line-a"></div><div class="diagram-line line-b"></div><div class="diagram-line line-c"></div></div>
       </section>
+      ${state.strategies.length === 0 ? `<section class="content-card onboarding-card"><div><div class="eyebrow">NEW HERE?</div><h3>Get set up your way.</h3><p class="card-note">Five quick taps fill your brand profile, defaults and first brief - or look around a finished example workspace first. Neither starts research or spends anything.</p><div class="onboarding-card-actions"><button class="button button-primary" type="button" data-onboarding-open="questions">Answer five questions ${icon('arrow', 15)}</button><button class="button button-secondary" type="button" data-onboarding-open="sample">Explore an example</button></div></div></section>` : ''}
       <section class="dashboard-intelligence" aria-labelledby="dashboard-intelligence-title">
-        <div class="dashboard-section-heading"><div><div class="eyebrow">YOUR INTELLIGENCE PATH</div><h2 id="dashboard-intelligence-title">See what is ready to use.</h2></div><button class="quiet-button" type="button" data-route="workspace">Workspace defaults ${icon('arrow', 14)}</button></div>
+        <div class="dashboard-section-heading"><div><div class="eyebrow">YOUR INTELLIGENCE PATH${active?.idea ? ` · ${escapeHtml(shortIdea(active.idea))}` : ''}</div><h2 id="dashboard-intelligence-title">See what is ready to use.</h2></div><button class="quiet-button" type="button" data-route="workspace">Workspace defaults ${icon('arrow', 14)}</button></div>
         <div class="dashboard-signal-grid">${intelligenceSteps.map((item) => `<button class="dashboard-signal ${item.ready ? 'ready' : 'not-started'}" type="button" data-route="${item.route}"><span class="dashboard-signal-number">${item.number}</span><span class="dashboard-signal-copy"><strong>${item.label}</strong><small>${item.detail}</small></span>${icon('arrow', 14)}</button>`).join('')}</div>
       </section>
       <div class="dashboard-grid">
-        <section class="content-card recent-card"><div class="card-heading"><div><div class="eyebrow">WORK IN PROGRESS</div><h3>Recent strategies</h3></div>${recent.length ? '<button class="quiet-button" type="button" data-route="campaigns">View all</button>' : ''}</div>${recent.length ? recent.map(strategyRow).join('') : emptyRecent()}</section>
+        <section class="content-card recent-card"><div class="card-heading"><div><div class="eyebrow">WORK IN PROGRESS</div><h3>Recent strategies</h3></div>${recent.length ? '<button class="quiet-button" type="button" data-route="history">View all</button>' : ''}</div>${recent.length ? recent.map(strategyRow).join('') : emptyRecent()}</section>
 <section class="content-card context-card"><div class="card-heading"><div><div class="eyebrow">YOUR CONTEXT</div><h3>Brand profile</h3></div><button class="quiet-button" type="button" data-route="brand">Edit</button></div><div class="context-preview"><div class="context-avatar">${escapeHtml(initials(state.brand.name))}</div><div><strong>${escapeHtml(state.brand.name || 'Add your brand')}</strong><span>${escapeHtml(state.brand.industry || 'Industry not set')}</span></div></div><div class="context-state ${brandReady ? 'ready' : 'not-started'}"><span class="context-state-dot"></span><span>${brandReady ? 'Brand context is ready to travel with new work.' : 'Brand context is not set yet.'}</span></div><p class="card-note">${brandReady ? 'Your brand voice will shape every strategy you create.' : 'Define your voice once, then reuse it across the workspace.'}</p></section>
       </div>
     </div>`;
 }
 
 function strategyRow(strategy) {
-  const label = strategy.campaignStrategy ? 'Campaign strategy' : strategy.opportunityRadar ? 'Opportunity Radar' : strategy.audienceInsights ? 'Audience intelligence' : strategy.research ? 'Market research' : strategy.objective || 'Strategy brief';
-  return `<button class="strategy-row" type="button" data-action="open-strategy" data-id="${escapeHtml(strategy.id)}"><span class="strategy-icon">${icon(strategy.campaignStrategy ? 'layers' : strategy.opportunityRadar ? 'radar' : strategy.audienceInsights ? 'message' : strategy.research ? 'radar' : 'sparkles', 16)}</span><span class="strategy-row-copy"><strong>${escapeHtml(strategy.idea)}</strong><span>${escapeHtml(label)} · ${escapeHtml(strategy.market || strategy.platforms?.join(', ') || 'Market to define')}</span></span><span class="strategy-date">${formatDate(strategy.campaignStrategy?.updatedAt || strategy.opportunityRadar?.createdAt || strategy.audienceInsights?.createdAt || strategy.research?.meta?.researchedAt || strategy.createdAt)}</span>${icon('arrow', 15)}</button>`;
+  return `<button class="strategy-row" type="button" data-action="open-strategy" data-id="${escapeHtml(strategy.id)}"><span class="strategy-icon">${icon(strategyStageIcon(strategy), 16)}</span><span class="strategy-row-copy"><strong>${escapeHtml(strategy.idea)}</strong><span>${escapeHtml(strategyStageLabel(strategy, researchStageStatus(strategy.research)))} · ${escapeHtml(strategy.market || strategy.platforms?.join(', ') || 'Market to define')}</span></span><span class="strategy-date">${formatDate(strategyUpdatedAt(strategy))}</span>${icon('arrow', 15)}</button>`;
 }
 
 function competitorTag(competitor) {
@@ -704,7 +928,7 @@ function competitorTag(competitor) {
 }
 
 function emptyRecent() {
-  return `<div class="empty-state compact"><div class="empty-icon">${icon('sparkles', 20)}</div><div><strong>No strategies yet</strong><p>Your next clear direction starts with a question.</p></div><button class="quiet-button" type="button" data-route="strategy" data-new-strategy="true">Create one ${icon('arrow', 14)}</button></div>`;
+  return `<div class="empty-state compact"><div class="empty-icon">${icon('book', 20)}</div><div><strong>No strategies yet</strong><p>Your next clear direction starts with a question.</p></div><button class="quiet-button" type="button" data-route="strategy" data-new-strategy="true">Create one ${icon('arrow', 14)}</button></div>`;
 }
 
 function strategyPage() {
@@ -728,11 +952,70 @@ function strategyPage() {
           <section class="form-card strategy-steps-card">${sectionEyebrow("03", "WHERE DOES THIS MATTER?", "Market context keeps intelligence relevant.")}<div class="field"><label for="strategy-market">Market / region <span class="required">*</span></label><input id="strategy-market" name="market" list="market-suggestions" maxlength="100" value="${escapeHtml(market)}" placeholder="e.g. India"><datalist id="market-suggestions"><option>India</option><option>United States</option><option>United Kingdom</option><option>Global</option><option>Southeast Asia</option><option>Australia</option></datalist><div class="field-meta"><span>Trends and audience behavior are geographically dependent.</span></div><div id="market-error" class="field-error" role="alert"></div></div></section>
           <section class="form-card strategy-steps-card">${sectionEyebrow("04", "WHAT DO YOU WANT TO ACHIEVE?", "Choose the primary job for this strategy.")}<div class="field"><label for="strategy-objective">Objective</label><select id="strategy-objective" name="objective"><option value="">Choose an objective</option>${["Awareness", "Engagement", "Consideration", "Conversion", "Retention", "Launch", "Community Building"].map((item) => `<option ${objective === item ? "selected" : ""}>${item}</option>`).join("")}</select></div></section>
           <details class="optional-details"><summary><span><span class="eyebrow">OPTIONAL CONTEXT</span><strong>Add context</strong></span><span class="optional-summary">Platform, competitors, and research depth ${icon("chevron", 14)}</span></summary><div class="optional-details-body"><div class="form-grid"><div class="field"><label for="strategy-platform">Primary platform</label><select id="strategy-platform" name="platform"><option value="">Choose a platform</option>${["Instagram", "LinkedIn", "YouTube", "TikTok", "Website", "Multi-platform"].map((item) => `<option ${platform === item ? "selected" : ""}>${item}</option>`).join("")}</select></div><div class="field"><label for="strategy-depth">Research depth</label><select id="strategy-depth" name="researchDepth">${RESEARCH_DEPTH_OPTIONS.map((option) => `<option value="${option.id}" ${strategy.researchDepth === option.id ? "selected" : ""}>${option.label}</option>`).join("")}</select><div class="field-meta"><span id="depth-description">${escapeHtml(RESEARCH_DEPTH_OPTIONS.find((option) => option.id === strategy.researchDepth)?.description || RESEARCH_DEPTH_OPTIONS[1].description)}</span></div></div></div><div class="field"><label for="competitor-entry">Competitors <span class="optional">OPTIONAL</span></label><div class="tag-input"><div id="competitor-tags" class="tag-list">${(strategy.competitors || []).map(competitorTag).join("")}</div><input id="competitor-entry" maxlength="80" placeholder="Add brands for MarketMind to watch..." aria-describedby="competitor-help"></div><div id="competitor-help" class="field-meta"><span>Press Enter or comma after each brand.</span></div></div></div></details>
-          <section class="form-card brand-context-summary">${sectionEyebrow("05", "BRAND CONTEXT", "Your existing voice and context will shape the work.")}${state.brand.name || state.brand.description ? `<div class="brand-summary-ready"><div class="context-avatar">${escapeHtml(initials(state.brand.name))}</div><div><strong>${escapeHtml(state.brand.name || "Untitled brand")}</strong><span>${escapeHtml(state.brand.industry || "Industry not set")} · ${escapeHtml(state.brand.voice.tone)}</span></div><button class="quiet-button" type="button" data-route="brand">Manage Brand Voice</button></div><div class="field-meta brand-context-note"><span>Briefs here use ${escapeHtml(state.brand.name ? state.brand.name + "'s" : "this workspace's")} Brand Voice. Changing it affects future generations for every brief, including saved briefs. Existing results stay unchanged.</span></div>` : `<div class="brand-summary-empty"><div class="empty-icon">${icon("message", 18)}</div><div><strong>No brand context yet</strong><p>Add your brand details so the strategy sounds like you.</p></div><button class="quiet-button" type="button" data-route="brand">Set up brand ${icon("arrow", 14)}</button></div>`}</section>
+          <section class="form-card brand-context-summary">${sectionEyebrow("05", "BRAND CONTEXT", "Your existing voice and context will shape the work.")}${brandContextSection()}</section>
         </div>
-        <aside class="strategy-aside"><div class="aside-card strategy-brief-aside"><div class="aside-mark">${icon("sparkles", 18)}</div><div class="eyebrow">A USEFUL BRIEF</div><h3>Clarity gives intelligence somewhere to go.</h3><p>MarketMind will use this brief to connect what is happening with what your brand should do next.</p><div class="aside-divider"></div><div class="aside-list"><div><span class="list-check">${icon("check", 13)}</span><span>One clear question</span></div><div><span class="list-check">${icon("check", 13)}</span><span>A defined audience</span></div><div><span class="list-check">${icon("check", 13)}</span><span>A market to understand</span></div></div></div><div class="form-actions"><button class="button button-primary button-wide" type="submit" ${isValid ? "" : "disabled"}>${icon("radar", 17)} Research Market</button><button class="text-button centered" type="button" data-action="save-strategy-draft">Save for later</button></div></aside>
+        <aside class="strategy-aside"><div class="aside-card strategy-brief-aside"><div class="aside-mark">${icon("book", 18)}</div><div class="eyebrow">A USEFUL BRIEF</div><h3>Clarity gives intelligence somewhere to go.</h3><p>MarketMind will use this brief to connect what is happening with what your brand should do next.</p><div class="aside-divider"></div><div class="aside-list"><div><span class="list-check">${icon("check", 13)}</span><span>One clear question</span></div><div><span class="list-check">${icon("check", 13)}</span><span>A defined audience</span></div><div><span class="list-check">${icon("check", 13)}</span><span>A market to understand</span></div></div></div><div class="form-actions"><button class="button button-primary button-wide" type="submit" ${isValid ? "" : "disabled"}>${icon("radar", 17)} Research Market</button><button class="text-button centered" type="button" data-action="save-strategy-draft">Save for later</button></div></aside>
       </form>
     </div>`;
+}
+
+function brandContextSection() {
+  const pinned = state.strategy?.brandSnapshot;
+  if (pinned && brandHasContent(pinned)) {
+    return `<div class="brand-summary-ready"><div class="context-avatar">${escapeHtml(initials(pinned.name))}</div><div><strong>${escapeHtml(pinned.name || "Untitled brand")}</strong><span>${escapeHtml(pinned.industry || "Industry not set")} · ${escapeHtml(pinned.voice?.tone || "")}</span></div></div><div class="field-meta brand-context-note"><span>This brief keeps its own copy of ${escapeHtml(pinned.name ? pinned.name + "'s" : "this")} Brand Voice, pinned ${escapeHtml(formatDate(state.strategy.brandPinnedAt || state.strategy.updatedAt || state.strategy.createdAt))}. Editing the workspace Brand Voice will not change future runs for this brief.</span></div>`;
+  }
+  if (state.brand.name || state.brand.description) {
+    const pinStatus = brandPinStatus({ strategy: state.strategy, savedStrategies: state.strategies });
+    const pinAction = pinStatus === 'unpinned-saved' ? `<div class="brand-pin-action"><button class="quiet-button" type="button" data-action="pin-strategy-brand">${icon('check', 14)} Pin ${escapeHtml(state.brand.name ? state.brand.name + "'s" : "the workspace")} Brand Voice to this brief</button><span class="brand-pin-hint">Pinning keeps future runs for this brief on this brand, even if the workspace Brand Voice changes later.</span></div>` : '';
+    return `<div class="brand-summary-ready"><div class="context-avatar">${escapeHtml(initials(state.brand.name))}</div><div><strong>${escapeHtml(state.brand.name || "Untitled brand")}</strong><span>${escapeHtml(state.brand.industry || "Industry not set")} · ${escapeHtml(state.brand.voice.tone)}</span></div><button class="quiet-button" type="button" data-route="brand">Manage Brand Voice</button></div><div class="field-meta brand-context-note"><span>${pinStatus === 'unpinned-saved' ? `This saved brief has no pinned brand. New AI runs stay paused until you pin one.` : `Briefs here use ${escapeHtml(state.brand.name ? state.brand.name + "'s" : "this workspace's")} Brand Voice, pinned to the brief when it is first saved.`}</span></div>${pinAction}`;
+  }
+  return `<div class="brand-summary-empty"><div class="empty-icon">${icon("message", 18)}</div><div><strong>No brand context yet</strong><p>Add your brand details so the strategy sounds like you.</p></div><button class="quiet-button" type="button" data-route="brand">Set up brand ${icon("arrow", 14)}</button></div>`;
+}
+
+function currentStrategyBrand() {
+  return resolveStrategyBrand({ strategy: state.strategy, workspaceBrand: state.brand }) || createDefaultBrandProfile();
+}
+
+function pinNewStrategyBrief(strategy) {
+  // Only briefs that were never saved pin automatically: they were authored
+  // against the Brand Voice shown in section 05. Saved-but-unpinned (legacy)
+  // strategies keep their ambiguity until the owner pins one explicitly.
+  if (brandPinStatus({ strategy, savedStrategies: state.strategies }) !== 'unsaved') return strategy;
+  return pinBrandToStrategy(strategy, state.brand);
+}
+
+function brandPinNotice() {
+  const stagePages = new Set(['strategy', 'research', 'audience', 'radar', 'campaigns']);
+  if (!stagePages.has(state.page) || !state.strategy?.idea) return '';
+  const status = brandPinStatus({ strategy: state.strategy, savedStrategies: state.strategies });
+  if (status === 'unpinned-saved' && brandHasContent(state.brand)) {
+    return `<div class="config-notice brand-pin-notice" role="status">${icon('message', 15)}<span>New AI runs are paused for this saved brief until you choose its brand. <button class="inline-link" type="button" data-action="pin-strategy-brand">Pin ${escapeHtml(state.brand.name || 'the workspace brand')} to this brief</button>, or update Brand Voice first and then pin. Existing results stay unchanged.</span></div>`;
+  }
+  if (status === 'pinned') {
+    const pinnedName = strategyBrandLabel(state.strategy);
+    if (pinnedName && pinnedName !== state.brand.name) {
+      return `<div class="config-notice brand-pin-notice brand-pin-info" role="status">${icon('check', 15)}<span>This brief uses its pinned brand, ${escapeHtml(pinnedName)}. The workspace Brand Voice (${escapeHtml(state.brand.name || 'not set')}) does not affect it.</span></div>`;
+    }
+  }
+  return '';
+}
+
+function historyPage() {
+  const strategies = sortStrategiesForHistory(state.strategies);
+  return `
+    <div class="history-page page-entrance">
+      <div class="page-header history-header"><div><div class="eyebrow">STRATEGY HISTORY</div><h1>Every brief,<br><em>kept and reopenable.</em></h1><p>Each strategy keeps its own research, audience, radar, and campaign work. Reopen one to continue exactly where you left off.</p></div><button class="button button-primary" type="button" data-route="strategy" data-new-strategy="true">${icon('plus', 17)} New strategy</button></div>
+      ${strategies.length ? `<section class="content-card history-card"><div class="card-heading"><div><div class="eyebrow">SAVED WORK</div><h3>${strategies.length} ${strategies.length === 1 ? 'strategy' : 'strategies'}</h3></div></div><div class="history-list-full">${strategies.map(historyRow).join('')}</div></section>` : emptyHistory()}
+    </div>`;
+}
+
+function historyRow(strategy) {
+  const brandLabel = strategyBrandLabel(strategy);
+  return `<button class="strategy-row history-row-item" type="button" data-action="open-strategy" data-id="${escapeHtml(strategy.id)}"><span class="strategy-icon">${icon(strategyStageIcon(strategy), 16)}</span><span class="strategy-row-copy"><strong>${escapeHtml(strategy.idea || 'Untitled strategy')}</strong><span>${escapeHtml(strategyStageLabel(strategy, researchStageStatus(strategy.research)))} · ${escapeHtml(strategy.market || strategy.platforms?.join(', ') || 'Market to define')}</span><span class="history-brand">${brandLabel ? `Pinned brand · ${escapeHtml(brandLabel)}` : 'Uses workspace Brand Voice'}</span></span><span class="strategy-date">${formatDate(strategyUpdatedAt(strategy))}</span>${icon('arrow', 15)}</button>`;
+}
+
+function emptyHistory() {
+  return `<section class="content-card"><div class="empty-state compact"><div class="empty-icon">${icon('book', 20)}</div><div><strong>No saved strategies yet</strong><p>Everything you save will be listed here, ready to reopen.</p></div><button class="quiet-button" type="button" data-route="strategy" data-new-strategy="true">Start a strategy ${icon('arrow', 14)}</button></div></section>`;
 }
 
 function brandPage() {
@@ -744,7 +1027,7 @@ function brandPage() {
       <form id="brand-form" class="brand-layout" novalidate>
         <div class="brand-main">
           <section class="form-card">${sectionEyebrow('01', 'BRAND FOUNDATIONS', 'The context behind the work.')}
-            <div class="form-grid"><div class="field"><label for="brand-name">Brand name <span class="required">*</span></label><input id="brand-name" name="name" maxlength="80" value="${escapeHtml(brand.name)}" placeholder="e.g. Nike"></div><div class="field"><label for="brand-industry">Industry / category</label><input id="brand-industry" name="industry" maxlength="80" value="${escapeHtml(brand.industry)}" placeholder="e.g. Sports & wellness"></div></div>
+            <div class="form-grid"><div class="field"><label for="brand-name">Brand name <span class="optional">OPTIONAL</span></label><input id="brand-name" name="name" maxlength="80" value="${escapeHtml(brand.name)}" placeholder="e.g. Nike"></div><div class="field"><label for="brand-industry">Industry / category</label><input id="brand-industry" name="industry" maxlength="80" value="${escapeHtml(brand.industry)}" placeholder="e.g. Sports & wellness"></div></div>
             <div class="field"><label for="brand-description">What does your brand do?</label><textarea id="brand-description" name="description" maxlength="400" rows="3" placeholder="Describe your product, the problem it solves, and why it matters...">${escapeHtml(brand.description)}</textarea><div class="field-meta"><span>Keep it clear and human.</span><span id="description-count">${brand.description.length} / 400</span></div></div>
             <div class="form-grid"><div class="field"><label for="brand-website">Website <span class="optional">OPTIONAL</span></label><input id="brand-website" name="website" type="url" value="${escapeHtml(brand.website)}" placeholder="https://yourbrand.com"></div><div class="field"><label for="brand-audience">Who is your audience?</label><input id="brand-audience" name="audience" maxlength="180" value="${escapeHtml(brand.audience)}" placeholder="e.g. Curious, time-poor urban professionals"></div></div>
           </section>
@@ -804,25 +1087,44 @@ function researchLoadingPage() {
 }
 
 function researchEmptyPage() {
-  return `<div class="research-empty page-entrance"><div class="research-empty-art">${icon('radar', 28)}<span></span><span></span><span></span></div><div class="eyebrow">MARKET INTELLIGENCE</div><h1>Start with a<br><em>strategy question.</em></h1><p>Research becomes useful when it has a real point of view. Create a strategy brief first, then MarketMind will search current signals around your brand, audience, category, and market.</p><button class="button button-primary" type="button" data-route="strategy">${icon('sparkles', 16)} Start a new strategy</button></div>`;
+  return `<div class="research-empty page-entrance"><div class="research-empty-art">${icon('radar', 28)}<span></span><span></span><span></span></div><div class="eyebrow">MARKET INTELLIGENCE</div><h1>Start with a<br><em>strategy question.</em></h1><p>Research becomes useful when it has a real point of view. Create a strategy brief first, then MarketMind will search current signals around your brand, audience, category, and market.</p><button class="button button-primary" type="button" data-route="strategy">${icon('plus', 16)} Start a new strategy</button></div>`;
+}
+
+function researchNotRunPage(research) {
+  return `<div class="research-page page-entrance"><div class="page-header research-header"><div><div class="eyebrow">MARKET INTELLIGENCE · ${escapeHtml(capitalize(state.strategy.researchDepth || 'balanced'))} DEPTH</div><h1>Ready to research<br><em>this question.</em></h1><p>Your strategy brief is saved. Run market research to search current signals around it, or continue with a clearly labelled research-light audience model.</p></div><div class="research-header-actions"><button class="button button-secondary" type="button" data-route="strategy">Edit strategy</button><button class="button button-primary" type="button" data-action="refresh-research">${icon('radar', 16)} Run market research</button></div></div>${researchRunHistorySection(research)}${researchHistorySection()}</div>`;
 }
 
 function researchUnavailablePage(research) {
+  // Nothing has been attempted for this brief yet (for example the run was
+  // refused before it started): offer to run it instead of claiming an outage.
+  if (!(research.runs?.length) && !research.meta?.warnings?.length && !research.meta?.lastAttemptedAt) return researchNotRunPage(research);
   const warning = research.meta?.warnings?.[0] || 'Live research is unavailable.';
   return `<div class="research-page page-entrance"><div class="page-header research-header"><div><div class="eyebrow">MARKET INTELLIGENCE · ${escapeHtml(capitalize(state.strategy.researchDepth || 'balanced'))} DEPTH</div><h1>Here's what could<br><em>happen next.</em></h1><p>We have the strategy context. Live evidence is not available yet, so MarketMind will not invent market signals.</p></div><div class="research-header-actions"><button class="button button-secondary" type="button" data-route="strategy">Edit strategy</button><button class="button button-primary" type="button" data-route="audience">${icon('message', 16)} Understand audience</button></div></div><section class="research-unavailable"><div class="unavailable-icon">${icon('radar', 21)}</div><div><div class="eyebrow">LIVE RESEARCH UNAVAILABLE</div><h2>${escapeHtml(warning)}</h2><p>MarketMind could not connect to live market intelligence right now. You can still build a clearly labelled research-light audience model from the strategy context.</p><div class="unavailable-actions"><button class="text-button" type="button" data-route="workspace">Open workspace ${icon('arrow', 15)}</button><button class="text-button" type="button" data-route="audience">Proceed with limited context ${icon('arrow', 15)}</button></div></div></section>${researchRunHistorySection(research)}${researchHistorySection()}</div>`;
 }
 
+function researchProvenanceNote(research) {
+  const audit = research.evidenceAudit;
+  if (!audit) return '';
+  return `<section class="form-card"><h2>Research draft, not verified claims</h2><p>Each draft signal links to a supplied source excerpt. That does not prove the conclusion. Review Audience claims before using Radar.</p><p>${audit.audienceEvidence === 'insufficient' ? 'The supplied excerpts did not establish reported buyer behavior. Offers and consumer category context cannot substitute for it.' : 'Reported behavior context still needs review for relevance to the target buyers.'}</p><details><summary>Details: evidence selection and original draft</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(JSON.stringify(audit, null, 2))}</pre></details></section>`;
+}
+
+function researchReviewPage(research) {
+  const issues = researchReadinessIssues(research);
+  return `<div class="research-page page-entrance"><div class="page-header"><div><div class="eyebrow">MARKET INTELLIGENCE · NEEDS REVIEW</div><h1>Sources collected.<br><em>Synthesis paused.</em></h1><p>This run has quality flags. It is not ready for downstream analysis. Original output is preserved below for review, not presented as a usable market summary.</p></div></div><section class="form-card"><h2>Why this run is paused</h2><ul>${issues.map(issue => `<li>${escapeHtml(issue.reason === 'past-date-framed-as-upcoming' ? 'The summary describes a past event as upcoming.' : issue.reason === 'redacted-numeric-placeholder' ? 'A generated claim contains a hidden number, not a usable figure.' : 'A generated claim needs a source review.')}<details><summary>Details</summary><p>${escapeHtml(issue.field)}: ${escapeHtml(issue.reason)}. ${escapeHtml(issue.detail)}</p></details></li>`).join('')}</ul><p>Review the cited sources. A new research run without these flags is required before continuing; that still does not verify claim support. Refreshing research uses provider credits; nothing reruns automatically.</p><button class="button button-secondary" type="button" data-action="refresh-research">Refresh research</button></section><section class="sources-section"><div class="eyebrow">SOURCE-ONLY VIEW</div><h2>Evidence to inspect.</h2><p>Search excerpts are not verified facts. Open the original source before relying on a claim.</p><div class="source-grid">${(research.sources || []).map(sourceRow).join('')}</div></section><details class="form-card"><summary>Original synthesis - not cleared for use</summary><p>${escapeHtml(research.researchSummary || 'No summary returned.')}</p>${allResearchSignals(research).map(signal => `<article><h3>${escapeHtml(signal.title)}</h3><p>${escapeHtml(signal.summary)}</p>${signal.interpretation ? `<p>${escapeHtml(signal.interpretation)}</p>` : ''}</article>`).join('')}${['emergingThemes', 'contradictions'].map(key => (research[key] || []).map(item => `<article><h3>${escapeHtml(item.title || key)}</h3><p>${escapeHtml(item.summary || item)}</p></article>`).join('')).join('')}</details>${researchProvenanceNote(research)}${researchRunHistorySection(research)}${researchHistorySection()}${state.selectedSource ? sourceModal(state.selectedSource, research.sources) : ''}</div>`;
+}
+
 function researchResultsPage() {
   const research = currentResearch();
+  if (researchNeedsReview(research)) return researchReviewPage(research);
   const signals = filteredSignals(research);
   const all = allResearchSignals(research);
   const metricData = [
-    ['signals', all.length, 'meaningful signals'],
-    ['sources', research.sources.length, 'sources reviewed'],
+    ['signals', all.length, research.evidenceAudit ? 'draft signals' : 'meaningful signals'],
+    ['sources', research.sources.length, 'sources collected'],
     ['themes', research.emergingThemes.length, 'emerging themes'],
     ['competitors', research.competitorSignals.length, 'competitor movements'],
   ];
-  return `<div class="research-page page-entrance"><div class="page-header research-header"><div><div class="eyebrow">MARKET INTELLIGENCE · ${escapeHtml(capitalize(research.meta?.depth || 'balanced'))} DEPTH</div><h1>Here's what is<br><em>happening around you.</em></h1><p>${escapeHtml(state.strategy.idea)}</p></div><div class="research-header-actions"><button class="button button-secondary" type="button" data-action="refresh-research" ${state.researchRun?.loading ? 'disabled' : ''}>${icon('refresh', 16)} Refresh research</button><button class="button button-secondary" type="button" data-action="save-research">${icon('check', 16)} Save to strategy</button><button class="button button-primary" type="button" data-route="audience">${icon('message', 16)} Understand audience</button></div></div><div class="research-meta-line"><span>${escapeHtml(state.strategy.market || 'Market not specified')}</span><span>·</span><span>Last researched: ${research.meta?.researchedAt ? formatDateTime(research.meta.researchedAt) : 'Not yet'}</span><span>·</span><span>${capitalize(research.meta?.depth || 'balanced')} depth</span></div>${researchIntegrityNote(research)}${campaignReviewBanner(research)}<section class="research-snapshot"><div class="snapshot-lead"><div class="eyebrow">RESEARCH SNAPSHOT</div><h2>Evidence before<br><em>assumptions.</em></h2><p>Every factual signal below is mapped to a source. Interpretations are clearly separated.</p></div><div class="snapshot-metrics">${metricData.map(([id, value, label]) => `<div class="snapshot-metric"><strong>${value}</strong><span>${label}</span></div>`).join('')}</div></section><section class="research-summary"><div class="summary-label"><span class="summary-index">01</span><div><div class="eyebrow">RESEARCH SUMMARY</div><h2>What's happening?</h2></div></div><p>${escapeHtml(research.researchSummary || 'No synthesized summary is available. Configure an AI provider to turn the collected evidence into a grounded market view.')}</p>${research.meta?.aiStatus !== 'verified' ? `<div class="summary-note">${icon('lock', 14)} <span>${escapeHtml(research.meta?.warnings?.[0] || 'AI synthesis is not configured. Evidence is shown without invented conclusions.')}</span></div>` : ''}</section>${research.emergingThemes.length ? themesSection(research.emergingThemes, research.sources) : ''}<section class="signals-section"><div class="signals-heading"><div><div class="eyebrow">OBSERVED SIGNALS</div><h2>Read the field.</h2></div><div class="signal-count">${signals.length} shown</div></div><div class="filter-bar" role="tablist" aria-label="Filter research signals">${RESEARCH_FILTERS.map((filter) => `<button class="filter-tab ${state.researchFilter === filter.id ? 'active' : ''}" type="button" data-filter="${filter.id}" role="tab" aria-selected="${state.researchFilter === filter.id}">${filter.label}</button>`).join('')}</div>${signals.length ? `<div class="signal-list">${signals.map((signal) => signalCard(signal, research.sources)).join('')}</div>` : `<div class="research-no-signals"><div class="empty-icon">${icon('radar', 19)}</div><div><strong>${all.length ? 'No signals in this view' : 'No synthesized signals yet'}</strong><p>${all.length ? 'Try another category filter.' : 'Live evidence is available, but an AI provider has not synthesized it into signals yet.'}</p></div></div>`}</section>${research.contradictions.length ? contradictionsSection(research.contradictions, research.sources) : ''}<section class="sources-section"><div class="signals-heading"><div><div class="eyebrow">EVIDENCE TRAIL</div><h2>Sources reviewed.</h2></div><div class="signal-count">${research.sources.length} total</div></div><div class="source-grid">${research.sources.length ? research.sources.map(sourceRow).join('') : '<p class="muted-copy">No sources were returned.</p>'}</div></section>${researchRunHistorySection(research)}${researchHistorySection()}${state.selectedSource ? sourceModal(state.selectedSource, research.sources) : ''}</div>`;
+  return `<div class="research-page page-entrance"><div class="page-header research-header"><div><div class="eyebrow">MARKET INTELLIGENCE · ${escapeHtml(capitalize(research.meta?.depth || 'balanced'))} DEPTH</div><h1>Here's what is<br><em>happening around you.</em></h1><p>${escapeHtml(state.strategy.idea)}</p></div><div class="research-header-actions"><button class="button button-secondary" type="button" data-action="refresh-research" ${state.researchRun?.loading ? 'disabled' : ''}>${icon('refresh', 16)} Refresh research</button><button class="button button-secondary" type="button" data-action="save-research">${icon('check', 16)} Save to strategy</button><button class="button button-primary" type="button" data-route="audience">${icon('message', 16)} Understand audience</button></div></div><div class="research-meta-line"><span>${escapeHtml(state.strategy.market || 'Market not specified')}</span><span>·</span><span>Last researched: ${research.meta?.researchedAt ? formatDateTime(research.meta.researchedAt) : 'Not yet'}</span><span>·</span><span>${capitalize(research.meta?.depth || 'balanced')} depth</span></div>${researchIntegrityNote(research)}${researchProvenanceNote(research)}${campaignReviewBanner(research)}<section class="research-snapshot"><div class="snapshot-lead"><div class="eyebrow">RESEARCH SNAPSHOT</div><h2>Evidence before<br><em>assumptions.</em></h2><p>${research.evidenceAudit ? 'Draft signals have quoted provenance. Source support and conclusions still need review.' : 'Every factual signal below is mapped to a source. Interpretations are clearly separated.'}</p></div><div class="snapshot-metrics">${metricData.map(([id, value, label]) => `<div class="snapshot-metric"><strong>${value}</strong><span>${label}</span></div>`).join('')}</div></section><section class="research-summary"><div class="summary-label"><span class="summary-index">01</span><div><div class="eyebrow">RESEARCH SUMMARY</div><h2>What's happening?</h2></div></div><p>${escapeHtml(research.researchSummary || 'No synthesized summary is available. Configure an AI provider to turn the collected evidence into a grounded market view.')}</p>${research.meta?.aiStatus !== 'verified' ? `<div class="summary-note">${icon('lock', 14)} <span>${escapeHtml(research.meta?.warnings?.[0] || 'AI synthesis is not configured. Evidence is shown without invented conclusions.')}</span></div>` : ''}</section>${research.emergingThemes.length ? themesSection(research.emergingThemes, research.sources) : ''}<section class="signals-section"><div class="signals-heading"><div><div class="eyebrow">${research.evidenceAudit ? 'DRAFT SIGNALS' : 'OBSERVED SIGNALS'}</div><h2>Read the field.</h2></div><div class="signal-count">${signals.length} shown</div></div><div class="filter-bar" role="tablist" aria-label="Filter research signals">${RESEARCH_FILTERS.map((filter) => `<button class="filter-tab ${state.researchFilter === filter.id ? 'active' : ''}" type="button" data-filter="${filter.id}" role="tab" aria-selected="${state.researchFilter === filter.id}">${filter.label}</button>`).join('')}</div>${signals.length ? `<div class="signal-list">${signals.map((signal) => signalCard(signal, research.sources)).join('')}</div>` : `<div class="research-no-signals"><div class="empty-icon">${icon('radar', 19)}</div><div><strong>${all.length ? 'No signals in this view' : 'No synthesized signals yet'}</strong><p>${all.length ? 'Try another category filter.' : 'Live evidence is available, but an AI provider has not synthesized it into signals yet.'}</p></div></div>`}</section>${research.contradictions.length ? contradictionsSection(research.contradictions, research.sources) : ''}<section class="sources-section"><div class="signals-heading"><div><div class="eyebrow">EVIDENCE TRAIL</div><h2>Sources collected.</h2></div><div class="signal-count">${research.sources.length} total</div></div><div class="source-grid">${research.sources.length ? research.sources.map(sourceRow).join('') : '<p class="muted-copy">No sources were returned.</p>'}</div></section>${researchRunHistorySection(research)}${researchHistorySection()}${state.selectedSource ? sourceModal(state.selectedSource, research.sources) : ''}</div>`;
 }
 
 function currentAudienceScope() {
@@ -835,7 +1137,7 @@ function currentAudienceScope() {
     purchaseRelationship: 'prospect',
     analysisDepth: 'balanced',
     ...saved,
-    primaryAudience: saved.primaryAudience || state.strategy.audience || state.brand.audience || '',
+    primaryAudience: saved.primaryAudience || state.strategy.audience || currentStrategyBrand()?.audience || '',
     market: saved.market || state.strategy.market || '',
   };
 }
@@ -934,12 +1236,12 @@ function audienceResultsPage() {
   const filters = [['all', 'All', summary.total], ['pending', 'Pending', summary.pending], ['approved', 'Approved', summary.approved], ['edited', 'Edited', summary.edited], ['rejected', 'Rejected', summary.rejected], ['needs-validation', 'Needs validation', summary['needs-validation']]];
   const filterMarkup = filters.map(([id, label, count]) => `<button class="audience-review-filter ${state.audienceReviewFilter === id ? 'selected' : ''}" type="button" data-audience-filter="${id}" aria-pressed="${state.audienceReviewFilter === id}">${label}<span>${count}</span></button>`).join('');
   const radarCta = radarEligible ? `<button class="button button-primary" type="button" data-route="radar">${icon('radar', 16)} Find opportunities</button>` : `<button class="button button-primary" type="button" data-route="audience" disabled title="Review at least one source-backed claim first">${icon('lock', 16)} Review audience first</button>`;
-  return `<div class="audience-page page-entrance"><div class="page-header audience-header audience-results-header"><div><div class="eyebrow">AUDIENCE INTELLIGENCE · ${escapeHtml(capitalize(profile.meta?.mode || 'research-backed'))}</div><h1>The audience<br><em>comes into focus.</em></h1><p>${escapeHtml(state.strategy.idea)}</p></div><div class="research-header-actions"><button class="button button-secondary" type="button" data-action="reanalyze-audience">${icon('refresh', 16)} Re-analyze audience</button><button class="button button-secondary" type="button" data-action="save-audience">${icon('check', 16)} Save audience intelligence</button>${radarCta}</div></div>${profile.meta?.mode === 'research-light' ? `<div class="research-light-banner">${icon('lock', 15)} <span>Based primarily on strategy context and general reasoning, not live market evidence.</span></div>` : ''}${updateNeeded ? `<div class="audience-update-banner">${icon('refresh', 15)} <span>Market research has been updated since this audience analysis.</span><button class="text-button" type="button" data-action="update-audience">Update Audience Intelligence ${icon('arrow', 14)}</button></div>` : ''}${campaignReviewBanner(profile)}<div class="research-meta-line"><span>${escapeHtml(profile.evidenceCoverage?.level || 'limited')} evidence coverage</span><span>·</span><span>${summary.reviewCoveragePercent}% review coverage</span><span>·</span><span>${radarEligible} Radar-ready</span><span>·</span><span>${observed} observed items</span><span>·</span><span>${hypotheses} hypotheses</span><span>·</span><span>${profile.createdAt ? `Analyzed ${formatDateTime(profile.createdAt)}` : 'Analysis ready'}</span></div><div class="audience-review-gate ${radarEligible ? 'ready' : ''}">${icon(radarEligible ? 'check' : 'lock', 15)}<span>${radarEligible ? `${radarEligible} reviewed claim${radarEligible === 1 ? '' : 's'} can feed Opportunity Radar.` : 'Review and validate source-backed audience claims before they can feed Opportunity Radar.'}</span></div><div class="audience-review-toolbar"><div><div class="eyebrow">CLAIM REVIEW</div><strong>${summary.reviewedCount} of ${summary.total} claims reviewed</strong><small>Reviewed claims survive regeneration. ${profile.reviewArchive?.length || 0} retained review${profile.reviewArchive?.length === 1 ? '' : 's'} are archived from older runs.</small></div><div class="audience-review-filters" role="group" aria-label="Filter audience claims">${filterMarkup}</div></div><section class="audience-snapshot"><div class="audience-snapshot-copy"><div class="eyebrow">AUDIENCE SNAPSHOT</div><h2>${escapeHtml(profile.summary || 'No summary was generated.')}</h2><div class="audience-scope-line"><span>${escapeHtml(currentAudienceScope().primaryAudience || state.strategy.audience || 'Audience not specified')}</span><span>·</span><span>${escapeHtml(currentAudienceScope().market || state.strategy.market || 'Market not specified')}</span><span>·</span><span>${escapeHtml(capitalize(currentAudienceScope().purchaseRelationship || 'prospect'))}</span></div>${profile.segments?.length ? `<div class="audience-segment-preview"><div class="eyebrow">SEGMENTS IN SCOPE</div><div>${profile.segments.map((item) => `<span class="segment-chip"><span class="evidence-dot ${escapeHtml(item.evidenceType)}"></span>${escapeHtml(item.statement)}</span>`).join('')}</div></div>` : ''}</div><div class="snapshot-metrics"><div class="snapshot-metric"><strong>${profile.segments?.length || 0}</strong><span>segments</span></div><div class="snapshot-metric"><strong>${observed}</strong><span>observed</span></div><div class="snapshot-metric"><strong>${hypotheses}</strong><span>hypotheses</span></div><div class="snapshot-metric"><strong>${sources.length}</strong><span>sources</span></div></div></section>${audienceSection('00', 'SEGMENTATION', 'Segments In Scope', profile.segments || [], sources, 'No segments were generated.', 'segments')}<section class="evidence-coverage-card"><div><div class="eyebrow">EVIDENCE COVERAGE</div><h3>${escapeHtml(capitalize(profile.evidenceCoverage?.level || 'limited'))}</h3><p>${escapeHtml(profile.evidenceCoverage?.reason || 'Coverage will improve as relevant evidence is added.')}</p></div><div><div class="eyebrow">REVIEW COVERAGE</div><h3>${summary.reviewCoveragePercent}%</h3><p>${summary.radarReadyCount} approved or validated claims are ready for Radar.</p></div></section>${audienceSection('01', 'OBSERVED BEHAVIOR', 'What We Can Observe', profile.observedBehaviors || [], sources, 'No source-mapped observations survived validation.', 'observedBehaviors')}${audienceSection('02', 'MOTIVATION', 'What Moves Them', profile.motivations || [], sources, undefined, 'motivations')}${audienceCombinedSection('03', 'FRICTION', 'What Gets In The Way', [{ label: 'Pains', category: 'pains', items: profile.pains || [] }, { label: 'Barriers', category: 'barriers', items: profile.barriers || [] }, { label: 'Objections', category: 'objections', items: profile.objections || [] }], sources)}${audienceSection('04', 'DESIRE', 'What They Want', profile.desires || [], sources, undefined, 'desires')}${audienceSection('05', 'TENSION', 'Audience Tensions', profile.tensions || [], sources, undefined, 'tensions')}${audienceSection('06', 'ACTION', 'What May Trigger Action', profile.triggers || [], sources, undefined, 'triggers')}${audienceSection('07', 'IDENTITY', 'Who They Want To Be', profile.identityDrivers || [], sources, undefined, 'identityDrivers')}${audienceSection('08', 'CONTENT', 'How They Engage With Content', profile.contentBehaviors || [], sources, undefined, 'contentBehaviors')}${audienceSection('09', 'CONTEXT', 'Moments That Matter', profile.momentsThatMatter || [], sources, undefined, 'momentsThatMatter')}${audienceSection('10', 'DECISION', 'What Shapes The Decision', profile.decisionFactors || [], sources, undefined, 'decisionFactors')}${audienceSection('11', 'TEST NEXT', 'Hypotheses Worth Testing', profile.hypotheses || [], sources, 'No hypotheses were generated. Keep the unknowns visible and gather more evidence before acting.', 'hypotheses')}${audienceSection('12', 'OPEN QUESTIONS', 'What We Don’t Know Yet', profile.uncertainties || [], sources, undefined, 'uncertainties')}${state.selectedSource ? sourceModal(state.selectedSource, sources) : ''}</div>`;
+  return `<div class="audience-page page-entrance"><div class="page-header audience-header audience-results-header"><div><div class="eyebrow">AUDIENCE INTELLIGENCE · ${escapeHtml(capitalize(profile.meta?.mode || 'research-backed'))}</div><h1>The audience<br><em>comes into focus.</em></h1><p>${escapeHtml(state.strategy.idea)}</p></div><div class="research-header-actions"><button class="button button-secondary" type="button" data-action="reanalyze-audience">${icon('refresh', 16)} Re-analyze audience</button><button class="button button-secondary" type="button" data-action="save-audience">${icon('check', 16)} Save audience intelligence</button>${radarCta}</div></div>${profile.meta?.mode === 'research-light' ? `<div class="research-light-banner">${icon('lock', 15)} <span>Based primarily on strategy context and general reasoning, not live market evidence.</span></div>` : ''}${updateNeeded ? `<div class="audience-update-banner">${icon('refresh', 15)} <span>Market research has been updated since this audience analysis.</span><button class="text-button" type="button" data-action="update-audience">Update Audience Intelligence ${icon('arrow', 14)}</button></div>` : ''}${campaignReviewBanner(profile)}<div class="research-meta-line"><span>${escapeHtml(profile.evidenceCoverage?.level || 'limited')} citation coverage</span><span>·</span><span>${summary.reviewCoveragePercent}% review coverage</span><span>·</span><span>${radarEligible} Radar-ready</span><span>·</span><span>${observed} observed items</span><span>·</span><span>${hypotheses} hypotheses</span><span>·</span><span>${profile.createdAt ? `Analyzed ${formatDateTime(profile.createdAt)}` : 'Analysis ready'}</span></div><div class="audience-review-gate ${radarEligible ? 'ready' : ''}">${icon(radarEligible ? 'check' : 'lock', 15)}<span>${radarEligible ? `${radarEligible} reviewed claim${radarEligible === 1 ? '' : 's'} can feed Opportunity Radar.` : 'Review and validate source-backed audience claims before they can feed Opportunity Radar.'}</span></div><div class="audience-review-toolbar"><div><div class="eyebrow">CLAIM REVIEW</div><strong>${summary.reviewedCount} of ${summary.total} claims reviewed</strong><small>Reviewed claims survive regeneration. ${profile.reviewArchive?.length || 0} retained review${profile.reviewArchive?.length === 1 ? '' : 's'} are archived from older runs.</small></div><div class="audience-review-filters" role="group" aria-label="Filter audience claims">${filterMarkup}</div></div><section class="audience-snapshot"><div class="audience-snapshot-copy"><div class="eyebrow">AUDIENCE SNAPSHOT</div><h2>${escapeHtml(profile.summary || 'No summary was generated.')}</h2><div class="audience-scope-line"><span>${escapeHtml(currentAudienceScope().primaryAudience || state.strategy.audience || 'Audience not specified')}</span><span>·</span><span>${escapeHtml(currentAudienceScope().market || state.strategy.market || 'Market not specified')}</span><span>·</span><span>${escapeHtml(capitalize(currentAudienceScope().purchaseRelationship || 'prospect'))}</span></div>${profile.segments?.length ? `<div class="audience-segment-preview"><div class="eyebrow">SEGMENTS IN SCOPE</div><div>${profile.segments.map((item) => `<span class="segment-chip"><span class="evidence-dot ${escapeHtml(item.evidenceType)}"></span>${escapeHtml(item.statement)}</span>`).join('')}</div></div>` : ''}</div><div class="snapshot-metrics"><div class="snapshot-metric"><strong>${profile.segments?.length || 0}</strong><span>segments</span></div><div class="snapshot-metric"><strong>${observed}</strong><span>observed</span></div><div class="snapshot-metric"><strong>${hypotheses}</strong><span>hypotheses</span></div><div class="snapshot-metric"><strong>${sources.length}</strong><span>sources</span></div></div></section>${audienceSection('00', 'SEGMENTATION', 'Segments In Scope', profile.segments || [], sources, 'No segments were generated.', 'segments')}<section class="evidence-coverage-card"><div><div class="eyebrow">CITATION COVERAGE</div><h3>${escapeHtml(capitalize(profile.evidenceCoverage?.level || 'limited'))}</h3><p>${escapeHtml(profile.evidenceCoverage?.reason || 'Coverage will improve as relevant evidence is added.')}</p></div><div><div class="eyebrow">REVIEW COVERAGE</div><h3>${summary.reviewCoveragePercent}%</h3><p>${summary.radarReadyCount} approved or validated claims are ready for Radar.</p></div></section>${audienceSection('01', 'BEHAVIOR CLAIMS', 'Behavior to review', profile.observedBehaviors || [], sources, 'No source-mapped behavior claims survived validation.', 'observedBehaviors')}${audienceSection('02', 'MOTIVATION', 'What Moves Them', profile.motivations || [], sources, undefined, 'motivations')}${audienceCombinedSection('03', 'FRICTION', 'What Gets In The Way', [{ label: 'Pains', category: 'pains', items: profile.pains || [] }, { label: 'Barriers', category: 'barriers', items: profile.barriers || [] }, { label: 'Objections', category: 'objections', items: profile.objections || [] }], sources)}${audienceSection('04', 'DESIRE', 'What They Want', profile.desires || [], sources, undefined, 'desires')}${audienceSection('05', 'TENSION', 'Audience Tensions', profile.tensions || [], sources, undefined, 'tensions')}${audienceSection('06', 'ACTION', 'What May Trigger Action', profile.triggers || [], sources, undefined, 'triggers')}${audienceSection('07', 'IDENTITY', 'Who They Want To Be', profile.identityDrivers || [], sources, undefined, 'identityDrivers')}${audienceSection('08', 'CONTENT', 'How They Engage With Content', profile.contentBehaviors || [], sources, undefined, 'contentBehaviors')}${audienceSection('09', 'CONTEXT', 'Moments That Matter', profile.momentsThatMatter || [], sources, undefined, 'momentsThatMatter')}${audienceSection('10', 'DECISION', 'What Shapes The Decision', profile.decisionFactors || [], sources, undefined, 'decisionFactors')}${audienceSection('11', 'TEST NEXT', 'Hypotheses Worth Testing', profile.hypotheses || [], sources, 'No hypotheses were generated. Keep the unknowns visible and gather more evidence before acting.', 'hypotheses')}${audienceSection('12', 'OPEN QUESTIONS', 'What We Don’t Know Yet', profile.uncertainties || [], sources, undefined, 'uncertainties')}${state.selectedSource ? sourceModal(state.selectedSource, sources) : ''}</div>`;
 }
 
 function audiencePage() {
   if (state.audienceRun?.loading) return audienceLoadingPage();
-  if (!state.strategy?.idea) return `<div class="audience-empty research-empty page-entrance"><div class="research-empty-art">${icon('message', 28)}<span></span><span></span><span></span></div><div class="eyebrow">AUDIENCE INTELLIGENCE</div><h1>Start with a<br><em>strategy question.</em></h1><p>Audience Intelligence uses a strategy brief, brand context, and available market evidence to build a careful audience model.</p><button class="button button-primary" type="button" data-route="strategy">${icon('sparkles', 16)} Start a new strategy</button></div>`;
+  if (!state.strategy?.idea) return `<div class="audience-empty research-empty page-entrance"><div class="research-empty-art">${icon('message', 28)}<span></span><span></span><span></span></div><div class="eyebrow">AUDIENCE INTELLIGENCE</div><h1>Start with a<br><em>strategy question.</em></h1><p>Audience Intelligence uses a strategy brief, brand context, and available market evidence to build a careful audience model.</p><button class="button button-primary" type="button" data-route="strategy">${icon('plus', 16)} Start a new strategy</button></div>`;
   if (!state.strategy.audienceInsights) return audienceSetupPage();
   return audienceResultsPage();
 }
@@ -949,7 +1251,7 @@ function currentOpportunityRadar() {
 }
 
 function currentOpportunityReadiness() {
-  return assessIntelligence({ strategy: state.strategy, brand: state.brand, research: currentResearch(), audience: state.strategy?.audienceInsights });
+  return assessIntelligence({ strategy: state.strategy, brand: currentStrategyBrand(), research: currentResearch(), audience: state.strategy?.audienceInsights });
 }
 
 function currentCampaignStrategy() {
@@ -1048,7 +1350,7 @@ function opportunityDetailPage(opportunity) {
 
 function opportunityPage() {
   if (state.opportunityRun?.loading) return opportunityLoadingPage();
-  if (!state.strategy?.idea) return `<div class="radar-empty research-empty page-entrance"><div class="research-empty-art">${icon('radar', 28)}<span></span><span></span><span></span></div><div class="eyebrow">OPPORTUNITY RADAR</div><h1>Start with a<br><em>strategy question.</em></h1><p>Opportunity Radar connects market signals, audience understanding, and brand fit to find strategic territories worth exploring.</p><button class="button button-primary" type="button" data-route="strategy">${icon('sparkles', 16)} Start a new strategy</button></div>`;
+  if (!state.strategy?.idea) return `<div class="radar-empty research-empty page-entrance"><div class="research-empty-art">${icon('radar', 28)}<span></span><span></span><span></span></div><div class="eyebrow">OPPORTUNITY RADAR</div><h1>Start with a<br><em>strategy question.</em></h1><p>Opportunity Radar connects market signals, audience understanding, and brand fit to find strategic territories worth exploring.</p><button class="button button-primary" type="button" data-route="strategy">${icon('plus', 16)} Start a new strategy</button></div>`;
   const radar = currentOpportunityRadar();
   if (!radar.opportunities?.length || radar.meta?.status !== 'ready' || currentOpportunityReadiness().audienceEligibleCount === 0) return radarSetupPage();
   const selected = radar.opportunities.find((opportunity) => opportunity.id === state.openOpportunityId);
@@ -1073,7 +1375,7 @@ function campaignClaimBlock(label, claim, sources, fallback = 'Not defined yet.'
 function campaignSetupPage(opportunity) {
   const campaign = currentCampaignStrategy();
   const warning = campaign.meta?.warnings?.[0];
-  return `<div class="campaign-page page-entrance"><div class="page-header campaign-header"><div><div class="eyebrow">CAMPAIGN STRATEGY STUDIO · SETUP</div><h1>Turn the opportunity<br><em>into a strategy.</em></h1><p>Build the why, what, who, how, where, and why now before creative production begins.</p></div><div class="campaign-header-mark">${icon('layers', 25)}<span>Strategy<br>before output.</span></div></div>${warning ? `<div class="campaign-notice ${escapeHtml(campaign.meta?.status || 'unavailable')}">${icon(campaign.meta?.status === 'blocked' ? 'lock' : 'layers', 16)}<span>${escapeHtml(warning)}</span></div>` : ''}<section class="campaign-confirmation"><div class="eyebrow">SELECTED OPPORTUNITY</div><h2>${escapeHtml(opportunity.title)}</h2><p>${escapeHtml(opportunity.strategicThesis || opportunity.oneLineDescription || '')}</p><div class="campaign-confirmation-grid"><div><span>Audience</span><strong>${escapeHtml(state.strategy.audience || state.brand.audience || 'Not specified')}</strong></div><div><span>Objective</span><strong>${escapeHtml(state.strategy.objective || 'Not specified')}</strong></div><div><span>Market</span><strong>${escapeHtml(state.strategy.market || 'Not specified')}</strong></div><div><span>Brand</span><strong>${escapeHtml(state.brand.name || 'Not specified')}</strong></div></div></section><form id="campaign-setup-form" class="campaign-setup-form" novalidate><div class="eyebrow">OPTIONAL REFINEMENT</div><h2>Give the strategy a working shape.</h2><div class="form-grid"><div class="field"><label for="campaign-name">Campaign name</label><input id="campaign-name" name="name" maxlength="120" value="${escapeHtml(campaign.name || '')}" placeholder="e.g. Run Together"></div><div class="field"><label for="campaign-duration">Campaign duration</label><input id="campaign-duration" name="duration" maxlength="80" value="${escapeHtml(campaign.duration || '')}" placeholder="e.g. 4 weeks"></div></div><div class="form-grid"><div class="field"><label for="campaign-primary-platform">Primary platform</label><select id="campaign-primary-platform" name="primaryPlatform"><option value="">Use strategy default</option>${CAMPAIGN_PLATFORMS.map((item) => `<option value="${escapeHtml(item)}" ${campaign.primaryPlatform === item || (!campaign.primaryPlatform && state.strategy.platforms?.[0] === item) ? 'selected' : ''}>${escapeHtml(item)}</option>`).join('')}</select></div><div class="field"><label for="campaign-scale">Desired campaign scale</label><select id="campaign-scale" name="scale">${CAMPAIGN_SCALES.map((item) => `<option value="${item.id}" ${(campaign.scale || 'standard') === item.id ? 'selected' : ''}>${item.label} — ${item.description}</option>`).join('')}</select></div></div><div class="field"><label>Secondary platforms <span class="optional">OPTIONAL</span></label><div class="platform-check-grid">${CAMPAIGN_PLATFORMS.filter((item) => item !== 'Multi-platform').map((item) => `<label class="platform-check"><input type="checkbox" name="secondaryPlatforms" value="${escapeHtml(item)}" ${(campaign.secondaryPlatforms || []).includes(item) ? 'checked' : ''}><span>${escapeHtml(item)}</span></label>`).join('')}</div></div><div class="campaign-form-actions"><button class="button button-primary" type="submit">${icon('layers', 17)} Develop Campaign Strategy</button><button class="text-button" type="button" data-action="view-intelligence">View selected intelligence ${icon('arrow', 14)}</button></div></form></div>`;
+  return `<div class="campaign-page page-entrance"><div class="page-header campaign-header"><div><div class="eyebrow">CAMPAIGN STRATEGY STUDIO · SETUP</div><h1>Turn the opportunity<br><em>into a strategy.</em></h1><p>Build the why, what, who, how, where, and why now before creative production begins.</p></div><div class="campaign-header-mark">${icon('layers', 25)}<span>Strategy<br>before output.</span></div></div>${warning ? `<div class="campaign-notice ${escapeHtml(campaign.meta?.status || 'unavailable')}">${icon(campaign.meta?.status === 'blocked' ? 'lock' : 'layers', 16)}<span>${escapeHtml(warning)}</span></div>` : ''}<section class="campaign-confirmation"><div class="eyebrow">SELECTED OPPORTUNITY</div><h2>${escapeHtml(opportunity.title)}</h2><p>${escapeHtml(opportunity.strategicThesis || opportunity.oneLineDescription || '')}</p><div class="campaign-confirmation-grid"><div><span>Audience</span><strong>${escapeHtml(state.strategy.audience || currentStrategyBrand()?.audience || 'Not specified')}</strong></div><div><span>Objective</span><strong>${escapeHtml(state.strategy.objective || 'Not specified')}</strong></div><div><span>Market</span><strong>${escapeHtml(state.strategy.market || 'Not specified')}</strong></div><div><span>Brand</span><strong>${escapeHtml(currentStrategyBrand()?.name || 'Not specified')}</strong></div></div></section><form id="campaign-setup-form" class="campaign-setup-form" novalidate><div class="eyebrow">OPTIONAL REFINEMENT</div><h2>Give the strategy a working shape.</h2><div class="form-grid"><div class="field"><label for="campaign-name">Campaign name</label><input id="campaign-name" name="name" maxlength="120" value="${escapeHtml(campaign.name || '')}" placeholder="e.g. Run Together"></div><div class="field"><label for="campaign-duration">Campaign duration</label><input id="campaign-duration" name="duration" maxlength="80" value="${escapeHtml(campaign.duration || '')}" placeholder="e.g. 4 weeks"></div></div><div class="form-grid"><div class="field"><label for="campaign-primary-platform">Primary platform</label><select id="campaign-primary-platform" name="primaryPlatform"><option value="">Use strategy default</option>${CAMPAIGN_PLATFORMS.map((item) => `<option value="${escapeHtml(item)}" ${campaign.primaryPlatform === item || (!campaign.primaryPlatform && state.strategy.platforms?.[0] === item) ? 'selected' : ''}>${escapeHtml(item)}</option>`).join('')}</select></div><div class="field"><label for="campaign-scale">Desired campaign scale</label><select id="campaign-scale" name="scale">${CAMPAIGN_SCALES.map((item) => `<option value="${item.id}" ${(campaign.scale || 'standard') === item.id ? 'selected' : ''}>${item.label} — ${item.description}</option>`).join('')}</select></div></div><div class="field"><label>Secondary platforms <span class="optional">OPTIONAL</span></label><div class="platform-check-grid">${CAMPAIGN_PLATFORMS.filter((item) => item !== 'Multi-platform').map((item) => `<label class="platform-check"><input type="checkbox" name="secondaryPlatforms" value="${escapeHtml(item)}" ${(campaign.secondaryPlatforms || []).includes(item) ? 'checked' : ''}><span>${escapeHtml(item)}</span></label>`).join('')}</div></div><div class="campaign-form-actions"><button class="button button-primary" type="submit">${icon('layers', 17)} Develop Campaign Strategy</button><button class="text-button" type="button" data-action="view-intelligence">View selected intelligence ${icon('arrow', 14)}</button></div></form></div>`;
 }
 
 const CAMPAIGN_UI_STAGES = [
@@ -1229,7 +1531,7 @@ function campaignOverviewPage(opportunity) {
   const selectedTerritory = campaign.creativeTerritories?.find((item) => item.id === campaign.selectedCreativeTerritoryId);
   const limited = campaign.confidence === 'low' || opportunity.confidence === 'low' || campaign.meta?.status === 'limited';
   const concept = campaign.campaignConcept;
-  return `<div class="campaign-page page-entrance"><div class="page-header campaign-header campaign-overview-header"><div><div class="eyebrow">CAMPAIGN STRATEGY STUDIO · ${escapeHtml(capitalize(campaign.scale || 'standard'))} SCALE</div><h1>${escapeHtml(campaign.name || 'Campaign strategy')}<br><em>with a point of view.</em></h1><p>${campaignClaim(campaign.campaignThesis, 'A campaign thesis will appear here once the strategy is developed.')}</p></div><div class="campaign-overview-actions"><button class="button button-secondary" type="button" data-action="view-intelligence">${icon('radar', 16)} View intelligence</button><button class="button button-primary" type="button" data-action="regenerate-campaign" data-section="all">${icon('refresh', 16)} Regenerate strategy</button></div></div>${limited ? `<div class="campaign-limited-banner">${icon('lock', 15)} <span>This strategy is exploratory because the underlying evidence is limited.</span></div>` : ''}${campaignReviewBanner(campaign)}${campaignFreshnessBanner(freshness, opportunity)}<section class="campaign-overview-strip${opportunityMismatch ? ' mismatch' : ''}">${opportunityMismatch ? `<div><span>Developed for</span><strong>${escapeHtml(freshness.developedFor?.title || 'Earlier opportunity (no longer in radar)')}</strong></div><div><span>Current selection</span><strong>${escapeHtml(opportunity.title)}</strong></div>` : `<div><span>Selected opportunity</span><strong>${escapeHtml(opportunity.title)}</strong></div>`}<div><span>Audience</span><strong>${escapeHtml(state.strategy.audience || state.brand.audience || 'Not specified')}</strong></div><div><span>Objective</span><strong>${escapeHtml(campaign.objective || campaign.originalObjective || 'Not specified')}</strong>${campaign.objective !== campaign.originalObjective && campaign.objectiveRationale ? `<small>${escapeHtml(stripSourceTokens(campaign.objectiveRationale))}</small>` : ''}</div><div><span>Confidence</span><strong class="confidence-${escapeHtml(campaign.confidence)}">${escapeHtml(capitalize(campaign.confidence))}</strong></div></section>${campaignProgress(campaign)}<section class="campaign-foundation"><div class="section-heading"><div class="section-number">01</div><div><div class="eyebrow">STRATEGIC FOUNDATION</div><h2>The reason to believe.</h2></div><button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="foundation">Regenerate foundation</button></div><div class="campaign-foundation-grid">${campaignClaimBlock('THE PROBLEM WE ARE SOLVING', campaign.strategicProblem, sources, 'The strategic problem is not defined yet.')}${campaignClaimBlock('MARKETMIND INSIGHT · INTERPRETATION', campaign.audienceInsight, sources, 'The audience insight is not defined yet.')}${campaignClaimBlock('CAMPAIGN THESIS · HYPOTHESIS', campaign.campaignThesis, sources, 'The campaign thesis is not defined yet.')}${campaignClaimBlock('CURRENT PERCEPTION', campaign.currentPerception, sources, 'Current perception is not defined yet.')}${campaignClaimBlock('DESIRED PERCEPTION · HYPOTHESIS', campaign.desiredPerception, sources, 'Desired perception is not defined yet.')}${campaignClaimBlock('BRAND ROLE', campaign.brandRole, sources, 'Brand role is not defined yet.')}</div><div class="campaign-differentiation"><div><div class="eyebrow">WHAT WE WILL NOT DO</div><p>${escapeHtml(stripSourceTokens(campaign.differentiation?.notDo || 'Not defined yet.'))}</p></div><div><div class="eyebrow">WHAT WE WILL DO INSTEAD</div><p>${escapeHtml(stripSourceTokens(campaign.differentiation?.doInstead || 'Not defined yet.'))}</p></div></div><div class="campaign-message-row"><div>${campaignClaimBlock('ONE CORE MESSAGE · HYPOTHESIS', campaign.coreMessage, sources, 'Core message is not defined yet.')}</div><div class="campaign-supporting"><div class="eyebrow">SUPPORTING MESSAGES</div>${campaign.supportingMessages?.length ? campaign.supportingMessages.map((item) => `<div class="supporting-message"><span>${escapeHtml(item.category || 'Message')}</span><strong>${escapeHtml(stripSourceTokens(item.message || item.statement))}</strong></div>`).join('') : '<p class="muted-copy">No supporting messages yet.</p>'}</div></div></section><section class="creative-territories-section"><div class="section-heading"><div class="section-number">02</div><div><div class="eyebrow">CREATIVE TERRITORIES</div><h2>Three ways into the idea.</h2><p>Meaningfully different strategic directions, not three versions of the same campaign.</p></div><button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="territories">Regenerate territories</button></div><div class="territory-toolbar"><span>${campaign.creativeTerritories?.length || 0} territories returned</span><span>${state.compareTerritoryIds.length >= 2 ? `${state.compareTerritoryIds.length} selected for comparison` : 'Compare two or more territories'}</span></div><div class="territory-grid">${campaign.creativeTerritories?.length ? campaign.creativeTerritories.map((item, index) => territoryCard(item, index, campaign)).join('') : '<div class="campaign-empty-card">No creative territories are available yet. Regenerate this section when an AI provider is connected.</div>'}</div>${territoryComparison(campaign)}</section>${selectedTerritory ? `<section class="campaign-concept-section"><div class="section-heading"><div class="section-number">03</div><div><div class="eyebrow">CAMPAIGN CONCEPT · ${concept?.bigIdea ? 'DEVELOPED' : 'READY TO DEVELOP'}</div><h2>${escapeHtml(selectedTerritory.name)} becomes the foundation.</h2></div><div class="section-heading-actions">${concept?.bigIdea ? '<button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="concept">Regenerate concept</button>' : `<button class="button button-primary" type="button" data-action="develop-campaign-concept">Develop Campaign Concept</button>`}</div></div>${concept?.bigIdea ? `<div class="concept-card"><div class="concept-hero"><div><div class="eyebrow">CAMPAIGN BIG IDEA</div><h3>${escapeHtml(concept.bigIdea)}</h3></div><span class="evidence-badge evidence-hypothesis"><i></i>Strategic concept</span></div><div class="concept-grid"><div><span>Campaign name</span><strong>${escapeHtml(concept.campaignName || campaign.name)}</strong></div><div><span>Campaign thought</span><strong>${escapeHtml(stripSourceTokens(concept.campaignThought))}</strong></div><div><span>Emotional promise</span><strong>${escapeHtml(stripSourceTokens(concept.emotionalPromise))}</strong></div><div><span>Brand role</span><strong>${escapeHtml(stripSourceTokens(concept.brandRole))}</strong></div><div><span>Audience role</span><strong>${escapeHtml(stripSourceTokens(concept.audienceRole))}</strong></div><div><span>CTA</span><strong>${escapeHtml(concept.cta || campaign.ctaStrategy?.primary)}</strong></div></div><div class="concept-narrative"><span>Core narrative</span><p>${escapeHtml(stripSourceTokens(concept.coreNarrative))}</p></div></div><div class="campaign-support-row"><div>${campaignClaimBlock('CREATIVE PRINCIPLE', campaign.creativePrinciple, sources, 'Every creative execution should...')}</div><div><div class="eyebrow">EMOTIONAL TERRITORY</div><p class="emotion-list">${(campaign.emotionalTerritory?.include || []).map((item) => `<span>${escapeHtml(item)}</span>`).join('') || '<span>To be defined</span>'}</p><small>Avoid: ${escapeHtml((campaign.emotionalTerritory?.avoid || []).join(', ') || 'No exclusions specified')}</small></div></div>` : '<div class="campaign-next-card">Select this territory as the strategic foundation, then develop the campaign concept.</div>'}</section>` : '<section class="campaign-next-card"><div class="eyebrow">NEXT DECISION</div><h2>Select a creative territory to continue.</h2><p>The selected territory becomes the foundation for the campaign concept.</p></section>'}<section class="campaign-channel-section"><div class="section-heading"><div class="section-number">04</div><div><div class="eyebrow">CHANNEL STRATEGY</div><h2>Give every platform a role.</h2><p>Define channel jobs and content roles before writing individual assets.</p></div><button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="channels">Regenerate channels</button></div><div class="channel-role-grid">${campaign.platformStrategy?.length ? campaign.platformStrategy.map((item) => `<article class="channel-role-card"><div class="eyebrow">${escapeHtml(item.platform)}</div><h3>${escapeHtml(stripSourceTokens(item.role || 'Platform role not defined'))}</h3><p>${escapeHtml(stripSourceTokens(item.contentType || 'Content type not defined'))}</p><span>${escapeHtml(stripSourceTokens(item.audienceBehavior || 'Audience behavior not defined'))}</span><strong>Primary KPI · ${escapeHtml(stripSourceTokens(item.primaryKpi || 'To define'))}</strong></article>`).join('') : '<div class="campaign-empty-card">Channel roles will appear after strategy generation.</div>'}</div><div class="campaign-pillar-grid"><div><div class="eyebrow">CONTENT PILLARS</div>${campaign.contentPillars?.length ? campaign.contentPillars.map((item) => `<div class="pillar-row"><strong>${escapeHtml(stripSourceTokens(item.name))}</strong><span>${escapeHtml(stripSourceTokens(item.purpose || item.message))}</span><small>${escapeHtml((item.contentForms || []).join(' · '))}</small></div>`).join('') : '<p class="muted-copy">No content pillars yet.</p>'}</div><div><div class="eyebrow">CTA STRATEGY</div><div class="cta-box"><strong>${escapeHtml(stripSourceTokens(campaign.ctaStrategy?.primary || 'Primary CTA not defined'))}</strong><span>Secondary · ${escapeHtml(stripSourceTokens(campaign.ctaStrategy?.secondary || 'Not defined'))}</span><p>${escapeHtml(stripSourceTokens(campaign.ctaStrategy?.rationale || 'CTA rationale will appear here.'))}</p></div></div></div>${campaign.campaignPhases?.length ? `<div class="campaign-phases"><div class="eyebrow">CAMPAIGN PHASES · ${escapeHtml(campaign.duration || 'HIGH-LEVEL')}</div>${campaign.campaignPhases.map((item) => `<div><strong>${escapeHtml(stripSourceTokens(item.name))}</strong><span>${escapeHtml(stripSourceTokens(item.focus))}</span><p>${escapeHtml(stripSourceTokens(item.description))}</p></div>`).join('')}</div>` : ''}</section><section class="campaign-measure-section"><div class="section-heading"><div class="section-number">05</div><div><div class="eyebrow">KPIS & EXPERIMENTS</div><h2>Know what to learn.</h2></div><button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="measurement">Regenerate KPIs &amp; tests</button></div><div class="measure-grid"><div><div class="eyebrow">SUCCESS METRICS</div>${campaign.kpis?.length ? campaign.kpis.map((item) => `<div class="measure-row"><strong>${escapeHtml(stripSourceTokens(item.name || item.message))}</strong><span>${escapeHtml(stripSourceTokens(item.statement || item.message))}</span></div>`).join('') : '<p class="muted-copy">No success metrics generated yet. MarketMind will not fabricate benchmarks or predicted results.</p>'}</div><div><div class="eyebrow">WHAT SHOULD WE TEST?</div>${campaign.experiments?.length ? campaign.experiments.map((item) => `<div class="measure-row"><strong>${escapeHtml(stripSourceTokens(item.name))}</strong><span>${escapeHtml(stripSourceTokens(item.statement || item.message))} ${item.variants?.length ? `Variants: ${escapeHtml(item.variants.join(' vs '))}` : ''}</span></div>`).join('') : '<p class="muted-copy">No experiments generated yet.</p>'}</div></div></section><section class="campaign-risk-section"><div class="section-heading"><div class="section-number">06</div><div><div class="eyebrow">RISKS & DISCIPLINE</div><h2>Keep the strategy honest.</h2></div><button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="measurement">Regenerate risks</button></div><div class="risk-grid"><div><div class="eyebrow">RISKS</div>${campaign.risks?.length ? campaign.risks.map((item) => `<div class="risk-row"><strong>${escapeHtml(item.category || 'Risk')}</strong><p>${escapeHtml(stripSourceTokens(item.statement || item.message))}</p><small>${escapeHtml(stripSourceTokens(item.mitigation || ''))}</small></div>`).join('') : '<p class="muted-copy">No risks generated yet.</p>'}</div><div><div class="eyebrow">KILL CRITERIA</div>${campaign.killCriteria?.length ? campaign.killCriteria.map((item) => `<div class="risk-row"><strong>Reconsider when</strong><p>${escapeHtml(stripSourceTokens(item.statement || item.message))}</p></div>`).join('') : '<p class="muted-copy">No kill criteria generated yet.</p>'}</div></div></section><section class="campaign-edit-section">${campaignEditor(campaign)}</section>${campaignReadyBanner(campaign, concept, Boolean(selectedTerritory))}${regenerateConfirmDialog()}${state.selectedSource ? sourceModal(state.selectedSource, sources) : ''}</div>`;
+  return `<div class="campaign-page page-entrance"><div class="page-header campaign-header campaign-overview-header"><div><div class="eyebrow">CAMPAIGN STRATEGY STUDIO · ${escapeHtml(capitalize(campaign.scale || 'standard'))} SCALE</div><h1>${escapeHtml(campaign.name || 'Campaign strategy')}<br><em>with a point of view.</em></h1><p>${campaignClaim(campaign.campaignThesis, 'A campaign thesis will appear here once the strategy is developed.')}</p></div><div class="campaign-overview-actions"><button class="button button-secondary" type="button" data-action="view-intelligence">${icon('radar', 16)} View intelligence</button><button class="button button-primary" type="button" data-action="regenerate-campaign" data-section="all">${icon('refresh', 16)} Regenerate strategy</button></div></div>${limited ? `<div class="campaign-limited-banner">${icon('lock', 15)} <span>This strategy is exploratory because the underlying evidence is limited.</span></div>` : ''}${campaignReviewBanner(campaign)}${campaignFreshnessBanner(freshness, opportunity)}<section class="campaign-overview-strip${opportunityMismatch ? ' mismatch' : ''}">${opportunityMismatch ? `<div><span>Developed for</span><strong>${escapeHtml(freshness.developedFor?.title || 'Earlier opportunity (no longer in radar)')}</strong></div><div><span>Current selection</span><strong>${escapeHtml(opportunity.title)}</strong></div>` : `<div><span>Selected opportunity</span><strong>${escapeHtml(opportunity.title)}</strong></div>`}<div><span>Audience</span><strong>${escapeHtml(state.strategy.audience || currentStrategyBrand()?.audience || 'Not specified')}</strong></div><div><span>Objective</span><strong>${escapeHtml(campaign.objective || campaign.originalObjective || 'Not specified')}</strong>${campaign.objective !== campaign.originalObjective && campaign.objectiveRationale ? `<small>${escapeHtml(stripSourceTokens(campaign.objectiveRationale))}</small>` : ''}</div><div><span>Confidence</span><strong class="confidence-${escapeHtml(campaign.confidence)}">${escapeHtml(capitalize(campaign.confidence))}</strong></div></section>${campaignProgress(campaign)}<section class="campaign-foundation"><div class="section-heading"><div class="section-number">01</div><div><div class="eyebrow">STRATEGIC FOUNDATION</div><h2>The reason to believe.</h2></div><button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="foundation">Regenerate foundation</button></div><div class="campaign-foundation-grid">${campaignClaimBlock('THE PROBLEM WE ARE SOLVING', campaign.strategicProblem, sources, 'The strategic problem is not defined yet.')}${campaignClaimBlock('MARKETMIND INSIGHT · INTERPRETATION', campaign.audienceInsight, sources, 'The audience insight is not defined yet.')}${campaignClaimBlock('CAMPAIGN THESIS · HYPOTHESIS', campaign.campaignThesis, sources, 'The campaign thesis is not defined yet.')}${campaignClaimBlock('CURRENT PERCEPTION', campaign.currentPerception, sources, 'Current perception is not defined yet.')}${campaignClaimBlock('DESIRED PERCEPTION · HYPOTHESIS', campaign.desiredPerception, sources, 'Desired perception is not defined yet.')}${campaignClaimBlock('BRAND ROLE', campaign.brandRole, sources, 'Brand role is not defined yet.')}</div><div class="campaign-differentiation"><div><div class="eyebrow">WHAT WE WILL NOT DO</div><p>${escapeHtml(stripSourceTokens(campaign.differentiation?.notDo || 'Not defined yet.'))}</p></div><div><div class="eyebrow">WHAT WE WILL DO INSTEAD</div><p>${escapeHtml(stripSourceTokens(campaign.differentiation?.doInstead || 'Not defined yet.'))}</p></div></div><div class="campaign-message-row"><div>${campaignClaimBlock('ONE CORE MESSAGE · HYPOTHESIS', campaign.coreMessage, sources, 'Core message is not defined yet.')}</div><div class="campaign-supporting"><div class="eyebrow">SUPPORTING MESSAGES</div>${campaign.supportingMessages?.length ? campaign.supportingMessages.map((item) => `<div class="supporting-message"><span>${escapeHtml(item.category || 'Message')}</span><strong>${escapeHtml(stripSourceTokens(item.message || item.statement))}</strong></div>`).join('') : '<p class="muted-copy">No supporting messages yet.</p>'}</div></div></section><section class="creative-territories-section"><div class="section-heading"><div class="section-number">02</div><div><div class="eyebrow">CREATIVE TERRITORIES</div><h2>Three ways into the idea.</h2><p>Meaningfully different strategic directions, not three versions of the same campaign.</p></div><button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="territories">Regenerate territories</button></div><div class="territory-toolbar"><span>${campaign.creativeTerritories?.length || 0} territories returned</span><span>${state.compareTerritoryIds.length >= 2 ? `${state.compareTerritoryIds.length} selected for comparison` : 'Compare two or more territories'}</span></div><div class="territory-grid">${campaign.creativeTerritories?.length ? campaign.creativeTerritories.map((item, index) => territoryCard(item, index, campaign)).join('') : '<div class="campaign-empty-card">No creative territories are available yet. Regenerate this section when an AI provider is connected.</div>'}</div>${territoryComparison(campaign)}</section>${selectedTerritory ? `<section class="campaign-concept-section"><div class="section-heading"><div class="section-number">03</div><div><div class="eyebrow">CAMPAIGN CONCEPT · ${concept?.bigIdea ? 'DEVELOPED' : 'READY TO DEVELOP'}</div><h2>${escapeHtml(selectedTerritory.name)} becomes the foundation.</h2></div><div class="section-heading-actions">${concept?.bigIdea ? '<button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="concept">Regenerate concept</button>' : `<button class="button button-primary" type="button" data-action="develop-campaign-concept">Develop Campaign Concept</button>`}</div></div>${concept?.bigIdea ? `<div class="concept-card"><div class="concept-hero"><div><div class="eyebrow">CAMPAIGN BIG IDEA</div><h3>${escapeHtml(concept.bigIdea)}</h3></div><span class="evidence-badge evidence-hypothesis"><i></i>Strategic concept</span></div><div class="concept-grid"><div><span>Campaign name</span><strong>${escapeHtml(concept.campaignName || campaign.name)}</strong></div><div><span>Campaign thought</span><strong>${escapeHtml(stripSourceTokens(concept.campaignThought))}</strong></div><div><span>Emotional promise</span><strong>${escapeHtml(stripSourceTokens(concept.emotionalPromise))}</strong></div><div><span>Brand role</span><strong>${escapeHtml(stripSourceTokens(concept.brandRole))}</strong></div><div><span>Audience role</span><strong>${escapeHtml(stripSourceTokens(concept.audienceRole))}</strong></div><div><span>CTA</span><strong>${escapeHtml(concept.cta || campaign.ctaStrategy?.primary)}</strong></div></div><div class="concept-narrative"><span>Core narrative</span><p>${escapeHtml(stripSourceTokens(concept.coreNarrative))}</p></div></div><div class="campaign-support-row"><div>${campaignClaimBlock('CREATIVE PRINCIPLE', campaign.creativePrinciple, sources, 'Every creative execution should...')}</div><div><div class="eyebrow">EMOTIONAL TERRITORY</div><p class="emotion-list">${(campaign.emotionalTerritory?.include || []).map((item) => `<span>${escapeHtml(item)}</span>`).join('') || '<span>To be defined</span>'}</p><small>Avoid: ${escapeHtml((campaign.emotionalTerritory?.avoid || []).join(', ') || 'No exclusions specified')}</small></div></div>` : '<div class="campaign-next-card">Select this territory as the strategic foundation, then develop the campaign concept.</div>'}</section>` : '<section class="campaign-next-card"><div class="eyebrow">NEXT DECISION</div><h2>Select a creative territory to continue.</h2><p>The selected territory becomes the foundation for the campaign concept.</p></section>'}<section class="campaign-channel-section"><div class="section-heading"><div class="section-number">04</div><div><div class="eyebrow">CHANNEL STRATEGY</div><h2>Give every platform a role.</h2><p>Define channel jobs and content roles before writing individual assets.</p></div><button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="channels">Regenerate channels</button></div><div class="channel-role-grid">${campaign.platformStrategy?.length ? campaign.platformStrategy.map((item) => `<article class="channel-role-card"><div class="eyebrow">${escapeHtml(item.platform)}</div><h3>${escapeHtml(stripSourceTokens(item.role || 'Platform role not defined'))}</h3><p>${escapeHtml(stripSourceTokens(item.contentType || 'Content type not defined'))}</p><span>${escapeHtml(stripSourceTokens(item.audienceBehavior || 'Audience behavior not defined'))}</span><strong>Primary KPI · ${escapeHtml(stripSourceTokens(item.primaryKpi || 'To define'))}</strong></article>`).join('') : '<div class="campaign-empty-card">Channel roles will appear after strategy generation.</div>'}</div><div class="campaign-pillar-grid"><div><div class="eyebrow">CONTENT PILLARS</div>${campaign.contentPillars?.length ? campaign.contentPillars.map((item) => `<div class="pillar-row"><strong>${escapeHtml(stripSourceTokens(item.name))}</strong><span>${escapeHtml(stripSourceTokens(item.purpose || item.message))}</span><small>${escapeHtml((item.contentForms || []).join(' · '))}</small></div>`).join('') : '<p class="muted-copy">No content pillars yet.</p>'}</div><div><div class="eyebrow">CTA STRATEGY</div><div class="cta-box"><strong>${escapeHtml(stripSourceTokens(campaign.ctaStrategy?.primary || 'Primary CTA not defined'))}</strong><span>Secondary · ${escapeHtml(stripSourceTokens(campaign.ctaStrategy?.secondary || 'Not defined'))}</span><p>${escapeHtml(stripSourceTokens(campaign.ctaStrategy?.rationale || 'CTA rationale will appear here.'))}</p></div></div></div>${campaign.campaignPhases?.length ? `<div class="campaign-phases"><div class="eyebrow">CAMPAIGN PHASES · ${escapeHtml(campaign.duration || 'HIGH-LEVEL')}</div>${campaign.campaignPhases.map((item) => `<div><strong>${escapeHtml(stripSourceTokens(item.name))}</strong><span>${escapeHtml(stripSourceTokens(item.focus))}</span><p>${escapeHtml(stripSourceTokens(item.description))}</p></div>`).join('')}</div>` : ''}</section><section class="campaign-measure-section"><div class="section-heading"><div class="section-number">05</div><div><div class="eyebrow">KPIS & EXPERIMENTS</div><h2>Know what to learn.</h2></div><button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="measurement">Regenerate KPIs &amp; tests</button></div><div class="measure-grid"><div><div class="eyebrow">SUCCESS METRICS</div>${campaign.kpis?.length ? campaign.kpis.map((item) => `<div class="measure-row"><strong>${escapeHtml(stripSourceTokens(item.name || item.message))}</strong><span>${escapeHtml(stripSourceTokens(item.statement || item.message))}</span></div>`).join('') : '<p class="muted-copy">No success metrics generated yet. MarketMind will not fabricate benchmarks or predicted results.</p>'}</div><div><div class="eyebrow">WHAT SHOULD WE TEST?</div>${campaign.experiments?.length ? campaign.experiments.map((item) => `<div class="measure-row"><strong>${escapeHtml(stripSourceTokens(item.name))}</strong><span>${escapeHtml(stripSourceTokens(item.statement || item.message))} ${item.variants?.length ? `Variants: ${escapeHtml(item.variants.join(' vs '))}` : ''}</span></div>`).join('') : '<p class="muted-copy">No experiments generated yet.</p>'}</div></div></section><section class="campaign-risk-section"><div class="section-heading"><div class="section-number">06</div><div><div class="eyebrow">RISKS & DISCIPLINE</div><h2>Keep the strategy honest.</h2></div><button class="quiet-button" type="button" data-action="regenerate-campaign" data-section="measurement">Regenerate risks</button></div><div class="risk-grid"><div><div class="eyebrow">RISKS</div>${campaign.risks?.length ? campaign.risks.map((item) => `<div class="risk-row"><strong>${escapeHtml(item.category || 'Risk')}</strong><p>${escapeHtml(stripSourceTokens(item.statement || item.message))}</p><small>${escapeHtml(stripSourceTokens(item.mitigation || ''))}</small></div>`).join('') : '<p class="muted-copy">No risks generated yet.</p>'}</div><div><div class="eyebrow">KILL CRITERIA</div>${campaign.killCriteria?.length ? campaign.killCriteria.map((item) => `<div class="risk-row"><strong>Reconsider when</strong><p>${escapeHtml(stripSourceTokens(item.statement || item.message))}</p></div>`).join('') : '<p class="muted-copy">No kill criteria generated yet.</p>'}</div></div></section><section class="campaign-edit-section">${campaignEditor(campaign)}</section>${campaignReadyBanner(campaign, concept, Boolean(selectedTerritory))}${regenerateConfirmDialog()}${state.selectedSource ? sourceModal(state.selectedSource, sources) : ''}</div>`;
 }
 
 function campaignIncompleteSections(campaign, concept, hasTerritory) {
@@ -1249,7 +1551,7 @@ function campaignIncompleteSections(campaign, concept, hasTerritory) {
 function campaignReadyBanner(campaign, concept, hasTerritory) {
   const missing = campaignIncompleteSections(campaign, concept, hasTerritory);
   if (!missing.length) {
-    return `<section class="campaign-ready-banner"><div><div class="eyebrow">CAMPAIGN STRATEGY READY</div><h2>Every section has content.</h2><p>The strategy is complete enough to hand off. Creative development is Phase 6 and is not available yet; campaign production is intentionally not included in this phase.</p></div><button class="button button-primary" type="button" disabled title="Creative development is coming in Phase 6 and is not available yet.">${icon('sparkles', 16)} Create Creative · Coming in Phase 6</button></section>`;
+    return `<section class="campaign-ready-banner"><div><div class="eyebrow">CAMPAIGN STRATEGY READY</div><h2>Every section has content.</h2><p>The strategy is complete enough to hand off. Creative development is Phase 6 and is not available yet; campaign production is intentionally not included in this phase.</p></div><button class="button button-primary" type="button" disabled title="Creative development is coming in Phase 6 and is not available yet.">${icon('clock', 16)} Create Creative · Coming in Phase 6</button></section>`;
   }
   const items = missing.map((item) => `<li>${escapeHtml(item.label)}${item.section ? ` <button class="inline-link" type="button" data-action="regenerate-campaign" data-section="${escapeHtml(item.section)}">Generate</button>` : ''}</li>`).join('');
   return `<section class="campaign-ready-banner campaign-incomplete-banner"><div><div class="eyebrow">CAMPAIGN STRATEGY INCOMPLETE</div><h2>Some sections still need generation.</h2><p>The strategy saved, but ${missing.length} section${missing.length === 1 ? ' is' : 's are'} still empty. MarketMind will not invent this content silently: generate each missing section, then the strategy is ready to hand off.</p><ul class="campaign-incomplete-list">${items}</ul></div></section>`;
@@ -1257,7 +1559,7 @@ function campaignReadyBanner(campaign, concept, hasTerritory) {
 
 function campaignPage() {
   if (state.campaignRun?.loading) return campaignLoadingPage();
-  if (!state.strategy?.idea) return `<div class="campaign-empty-page research-empty page-entrance"><div class="research-empty-art">${icon('layers', 28)}<span></span><span></span><span></span></div><div class="eyebrow">CAMPAIGN STRATEGY STUDIO</div><h1>Start with a<br><em>strategy question.</em></h1><p>Campaign Strategy Studio turns a selected opportunity into a clear strategic foundation for creative work.</p><button class="button button-primary" type="button" data-route="strategy">${icon('sparkles', 16)} Start a new strategy</button></div>`;
+  if (!state.strategy?.idea) return `<div class="campaign-empty-page research-empty page-entrance"><div class="research-empty-art">${icon('layers', 28)}<span></span><span></span><span></span></div><div class="eyebrow">CAMPAIGN STRATEGY STUDIO</div><h1>Start with a<br><em>strategy question.</em></h1><p>Campaign Strategy Studio turns a selected opportunity into a clear strategic foundation for creative work.</p><button class="button button-primary" type="button" data-route="strategy">${icon('plus', 16)} Start a new strategy</button></div>`;
   const opportunity = selectedOpportunity();
   if (!opportunity) return `<div class="campaign-empty-page research-empty page-entrance"><div class="research-empty-art">${icon('layers', 28)}<span></span><span></span><span></span></div><div class="eyebrow">CAMPAIGN STRATEGY STUDIO</div><h1>Select the<br><em>opportunity first.</em></h1><p>Campaign Strategy Studio starts from the opportunity you selected in Opportunity Radar. Nothing will be invented without that handoff.</p><button class="button button-primary" type="button" data-route="radar">${icon('radar', 16)} Review Opportunity Radar</button></div>`;
   const campaign = currentCampaignStrategy();
@@ -1277,7 +1579,7 @@ function filteredSignals(research) {
 
 function signalCard(signal, sources) {
   const evidence = (signal.sourceIds || []).map((id) => sources.find((source) => source.id === id)).filter(Boolean);
-  return `<article class="signal-card importance-${escapeHtml(signal.importance)}"><div class="signal-card-top"><div class="signal-type"><span class="signal-type-dot"></span>${escapeHtml(labelForType(signal.type))}</div><div class="signal-tags"><span class="freshness-tag freshness-${escapeHtml(signal.freshness)}">${escapeHtml(freshnessLabel(signal.freshness))}</span><span class="confidence-tag confidence-${escapeHtml(signal.confidence)}">${escapeHtml(capitalize(signal.confidence))} confidence</span></div></div><h3>${escapeHtml(signal.title)}</h3><p class="signal-summary">${escapeHtml(signal.summary)}</p>${signal.interpretation ? `<div class="interpretation"><div class="interpretation-label">${icon('sparkles', 13)} MARKETMIND INTERPRETATION</div><p>${escapeHtml(signal.interpretation)}</p></div>` : ''}<div class="signal-bottom"><span class="why-label">Why this matters</span><span class="evidence-label">${evidence.length} evidence source${evidence.length === 1 ? '' : 's'}</span></div><div class="signal-evidence">${evidence.length ? evidence.map((source) => `<button type="button" data-source-id="${escapeHtml(source.id)}" aria-label="Review evidence from ${escapeHtml(source.domain || 'this source')}"><span>${escapeHtml(source.domain || 'Source')}</span><small>${escapeHtml(freshnessLabel(source.freshness))}</small>${icon('external', 13)}</button>`).join('') : '<span class="signal-no-evidence">No source mapping available</span>'}</div></article>`;
+  return `<article class="signal-card importance-${escapeHtml(signal.importance)}"><div class="signal-card-top"><div class="signal-type"><span class="signal-type-dot"></span>${escapeHtml(labelForType(signal.type))}</div><div class="signal-tags"><span class="freshness-tag freshness-${escapeHtml(signal.freshness)}">${escapeHtml(signal.evidence ? 'Source publication date not assessed' : freshnessLabel(signal.freshness))}</span><span class="confidence-tag confidence-${escapeHtml(signal.confidence)}">${escapeHtml(capitalize(signal.confidence))} confidence</span></div></div><h3>${escapeHtml(signal.title)}</h3><p class="signal-summary">${escapeHtml(signal.summary)}</p>${signal.interpretation ? `<div class="interpretation"><div class="interpretation-label">${icon('sparkles', 13)} MARKETMIND INTERPRETATION</div><p>${escapeHtml(signal.interpretation)}</p></div>` : ''}<div class="signal-bottom"><span class="why-label">Why this matters</span><span class="evidence-label">${evidence.length} evidence source${evidence.length === 1 ? '' : 's'}</span></div><div class="signal-evidence">${evidence.length ? evidence.map((source) => `<button type="button" data-source-id="${escapeHtml(source.id)}" aria-label="Review evidence from ${escapeHtml(source.domain || 'this source')}"><span>${escapeHtml(source.domain || 'Source')}</span><small>${escapeHtml(source.publishedAt ? `Published: ${freshnessLabel(source.freshness).toLowerCase()}` : 'Publication date unknown')}</small>${icon('external', 13)}</button>`).join('') : '<span class="signal-no-evidence">No source mapping available</span>'}</div></article>`;
 }
 
 function themesSection(themes, sources) {
@@ -1290,14 +1592,14 @@ function contradictionsSection(items) {
 
 function sourceRow(source) {
   const reasonCount = Array.isArray(source.quality?.reasons) ? source.quality.reasons.length : 0;
-  return `<button class="source-row" type="button" data-source-id="${escapeHtml(source.id)}" aria-label="Review source details for ${escapeHtml(source.title)}"><span class="source-domain">${escapeHtml(source.domain || 'unknown')}</span><span class="source-copy"><strong>${escapeHtml(source.title)}</strong><span>${escapeHtml(source.sourceType)} · ${escapeHtml(freshnessLabel(source.freshness))}</span></span><span class="source-quality">${escapeHtml(capitalize(source.quality?.confidence || 'low'))}${reasonCount ? `<small>${reasonCount} checks</small>` : ''}</span>${icon('arrow', 14)}</button>`;
+  return `<button class="source-row" type="button" data-source-id="${escapeHtml(source.id)}" aria-label="Review source details for ${escapeHtml(source.title)}"><span class="source-domain">${escapeHtml(source.domain || 'unknown')}</span><span class="source-copy"><strong>${escapeHtml(source.title)}</strong><span>${escapeHtml(source.sourceType)} · ${escapeHtml(source.publishedAt ? `Published: ${freshnessLabel(source.freshness).toLowerCase()}` : 'Publication date unknown')}</span></span><span class="source-quality">${escapeHtml(capitalize(source.quality?.confidence || 'low'))}${reasonCount ? `<small>${reasonCount} checks</small>` : ''}</span>${icon('arrow', 14)}</button>`;
 }
 
 function sourceModal(source, sources) {
   const actual = sources.find((item) => item.id === (source.id || source)) || source;
   const reasons = Array.isArray(actual.quality?.reasons) ? actual.quality.reasons : [];
   const reasonMarkup = reasons.length ? `<div class="source-trust-grid">${reasons.map((reason) => `<div class="source-trust-check"><span class="trust-check-dot trust-${escapeHtml(reason.level)}"></span><div><strong>${escapeHtml(reason.label)}</strong><span>${escapeHtml(capitalize(reason.level))}</span><p>${escapeHtml(reason.detail)}</p></div></div>`).join('')}</div>` : '';
-  return `<div class="modal-backdrop" data-action="close-source"><div class="source-modal" role="dialog" aria-modal="true" aria-labelledby="source-title"><button class="modal-close" type="button" data-action="close-source" aria-label="Close source details">${icon('close', 17)}</button><div class="eyebrow">SOURCE DETAIL · ${escapeHtml(actual.sourceType || 'unknown')}</div><h2 id="source-title">${escapeHtml(actual.title)}</h2><div class="source-modal-domain">${escapeHtml(actual.domain || 'Unknown publisher')} <span>·</span> ${escapeHtml(actual.quality?.confidence || 'low')} confidence</div><div class="modal-detail-grid"><div><span>Published</span><strong>${actual.publishedAt ? formatDateTime(actual.publishedAt) : 'Date not available'}</strong></div><div><span>Retrieved</span><strong>${actual.retrievedAt ? formatDateTime(actual.retrievedAt) : 'Unknown'}</strong></div><div><span>Research angle</span><strong>${escapeHtml(actual.query || 'Market signal')}</strong></div></div><div class="source-snippet"><div class="eyebrow">PROVIDER-SUPPLIED EXCERPT</div><p>${escapeHtml(actual.snippet || 'No excerpt was supplied for this source.')}</p></div>${reasonMarkup}<div class="source-boundary">${icon('lock', 13)} <span>This is a provider excerpt and a quality heuristic, not independent verification. Open the original source before treating it as final evidence.</span></div><a class="source-link" href="${escapeHtml(actual.url)}" target="_blank" rel="noreferrer">Open original source ${icon('external', 14)}</a></div></div>`;
+  return `<div class="modal-backdrop" data-action="close-source"><div class="source-modal" role="dialog" aria-modal="true" aria-labelledby="source-title"><button class="modal-close" type="button" data-action="close-source" aria-label="Close source details">${icon('close', 17)}</button><div class="eyebrow">SOURCE DETAIL · ${escapeHtml(actual.sourceType || 'unknown')}</div><h2 id="source-title">${escapeHtml(actual.title)}</h2><div class="source-modal-domain">${escapeHtml(actual.domain || 'Unknown publisher')} <span>·</span> ${escapeHtml(actual.quality?.confidence || 'low')} confidence</div><div class="modal-detail-grid"><div><span>Published</span><strong>${actual.publishedAt ? formatDateTime(actual.publishedAt) : 'Date not available'}</strong></div><div><span>Retrieved</span><strong>${actual.retrievedAt ? formatDateTime(actual.retrievedAt) : 'Unknown'}</strong></div><div><span>Research angle</span><strong>${escapeHtml(actual.query || 'Market signal')}</strong></div></div><div class="source-snippet"><div class="eyebrow">PROVIDER-SUPPLIED EXCERPT</div><p>${escapeHtml(actual.snippet || 'No excerpt was supplied for this source.')}</p></div>${reasonMarkup}<div class="source-boundary">${icon('lock', 13)} <span>This is a provider excerpt and a quality heuristic, not independent verification. Open the original source before treating it as final evidence.</span></div><a class="source-link" href="${escapeHtml(safeExternalUrl(actual.url))}" target="_blank" rel="noopener noreferrer">Open original source ${icon('external', 14)}</a></div></div>`;
 }
 
 function researchIntegrityNote(research) {
@@ -1309,7 +1611,7 @@ function researchIntegrityNote(research) {
 function researchRunHistorySection(research) {
   const runs = Array.isArray(research.runs) ? [...research.runs].reverse() : [];
   if (!runs.length) return '';
-  return `<section class="research-run-history"><div class="signals-heading"><div><div class="eyebrow">RESEARCH RUNS</div><h2>Keep the trail.</h2></div><div class="signal-count">${runs.length} retained</div></div><p class="research-run-note">Previous snapshots stay attached to this strategy so a rerun can be reviewed against the moment it was captured.</p><div class="research-run-list">${runs.map((run) => `<article class="research-run ${researchRunIsCurrent(run, research) ? 'current' : ''}"><div><strong>${researchRunIsCurrent(run, research) ? 'Active snapshot' : 'Archived snapshot'}</strong><span>${run.researchedAt ? escapeHtml(formatDateTime(run.researchedAt)) : 'Timestamp unavailable'} · ${escapeHtml(capitalize(run.depth || 'balanced'))} depth</span></div><div><span>${Number(run.sourceCount || 0)} sources · ${Number(run.signalCount || 0)} signals</span><small>${escapeHtml(capitalize(run.aiStatus || 'unknown'))} synthesis · ${escapeHtml(capitalize(run.providerStatus || 'unknown'))} provider</small></div></article>`).join('')}</div></section>`;
+  return `<section class="research-run-history"><div class="signals-heading"><div><div class="eyebrow">RESEARCH RUNS</div><h2>Keep the trail.</h2></div><div class="signal-count">${runs.length} retained</div></div><p class="research-run-note">Previous snapshots stay attached to this strategy so a rerun can be reviewed against the moment it was captured.</p><div class="research-run-list">${runs.map((run) => `<article class="research-run ${researchRunIsCurrent(run, research) ? 'current' : ''}"><div><strong>${researchRunIsCurrent(run, research) ? 'Active snapshot' : 'Archived snapshot'}</strong><span>${run.researchedAt ? escapeHtml(formatDateTime(run.researchedAt)) : 'Timestamp unavailable'} · ${escapeHtml(capitalize(run.depth || 'balanced'))} depth</span></div><div><span>${Number(run.sourceCount || 0)} sources · ${Number(run.signalCount || 0)} signals</span><small>${researchNeedsReview(run.snapshot) ? 'Needs review' : escapeHtml(capitalize(run.aiStatus || 'unknown'))} synthesis · ${escapeHtml(capitalize(run.providerStatus || 'unknown'))} provider</small></div></article>`).join('')}</div></section>`;
 }
 
 function researchHistorySection() {
@@ -1321,6 +1623,7 @@ function researchHistorySection() {
 function labelForType(type) { return ({ news: 'News', audience: 'Audience signal', industry: 'Industry development', culture: 'Cultural signal', competitor: 'Competitor signal', technology: 'Technology signal', events: 'Relevant event' })[type] || 'Market signal'; }
 function freshnessLabel(value) { return ({ 'very-recent': 'Very recent', recent: 'Recent', older: 'Older', unknown: 'Date unknown' })[value] || 'Date unknown'; }
 function capitalize(value) { return String(value || '').replace(/-/g, ' ').replace(/\b\w/g, (character) => character.toUpperCase()); }
+function shortIdea(idea, limit = 60) { const text = String(idea || '').trim(); return text.length > limit ? `${text.slice(0, limit).trimEnd()}...` : text; }
 function formatDateTime(value) { return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value)); }
 
 function workspacePage() {
@@ -1348,6 +1651,10 @@ function workspacePage() {
               <button class="button button-secondary" type="button" data-route="brand">${icon("message", 16)} Manage Brand Voice</button>
             </section>
           </form>
+          <section class="form-card workspace-danger">
+            ${sectionEyebrow("03", "ACCOUNT", "Permanent actions need your password and a typed confirmation.")}
+            <div class="danger-zone-row"><div><strong>Delete my account</strong><p>Deletes your sign-in, this workspace, brand context, and ${state.strategies.length} saved ${state.strategies.length === 1 ? 'strategy' : 'strategies'} from MarketMind's cloud, plus the local copy on this device.</p></div><button class="button button-danger" type="button" data-action="open-delete-account">Delete my account</button></div>
+          </section>
         </main>
         <aside class="workspace-aside"><div class="aside-card workspace-principle"><div class="aside-mark">${icon("settings", 18)}</div><div class="eyebrow">A QUIETER WORKSPACE</div><h3>Set once.<br>Think further.</h3><p>Workspace defaults guide new briefs. They never override a specific strategy you enter.</p></div><div class="aside-card workspace-status"><div class="eyebrow">YOUR WORKSPACE</div><div><span>Strategies saved</span><strong>${state.strategies.length}</strong></div><div><span>Brand context</span><strong>${brand.name || brand.description ? "Ready" : "To set up"}</strong></div></div></aside>
       </div>
@@ -1371,16 +1678,24 @@ function updateResearchProgress(stage) {
   render();
 }
 
+function brandRunAllowed() {
+  if (brandRunGate({ strategy: state.strategy, savedStrategies: state.strategies, workspaceBrand: state.brand }) === 'ok') return true;
+  navigate('strategy');
+  showToast(`Choose a brand for this saved brief before new AI runs: pin ${state.brand.name || 'the current Brand Voice'} to it, or update Brand Voice first. Existing results stay untouched.`, 'info');
+  return false;
+}
+
 async function startResearch() {
   if (!state.strategy?.idea) { navigate('strategy'); return; }
+  if (!brandRunAllowed()) return;
   state.selectedSource = null;
   state.researchFilter = 'all';
   state.researchRun = { loading: true, current: 'understanding', detail: '', stages: [] };
   navigate('research');
   const requestController = beginRequest('research');
   try {
-    const response = await authenticatedFetch('/api/research/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: buildStrategyContext({ strategy: state.strategy, brand: state.brand, workspace: state.workspace }) }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start the research service.'));
+    const response = await authenticatedFetch('/api/research/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace }) }) });
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start the research service.');
     if (!response.body) throw new Error('The research stream is unavailable right now. Try again shortly.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -1410,9 +1725,15 @@ async function startResearch() {
     persistStrategy(state.strategy);
     state.researchRun = null;
     render();
-    showToast(result.sources?.length ? 'Research completed. Review the evidence trail.' : result.meta?.warnings?.[0] || 'Live market research is temporarily unavailable. Try again shortly.', result.sources?.length ? 'success' : 'info');
+    showToast(researchNeedsReview(result) ? 'Research needs review. Downstream analysis is paused.' : result.sources?.length ? 'Research completed. Review the evidence trail.' : result.meta?.warnings?.[0] || 'Live market research is temporarily unavailable. Try again shortly.', result.sources?.length && !researchNeedsReview(result) ? 'success' : 'info');
   } catch (error) {
     if (isAbortError(error) || !isCurrentRequest(requestController)) return;
+    if (error?.refused) {
+      state.researchRun = null;
+      render();
+      notifyStageError(error, 'Market research could not start.');
+      return;
+    }
     const failed = createEmptyResearch();
     failed.meta = { ...failed.meta, depth: state.strategy.researchDepth || 'balanced', warnings: ['Live market research is temporarily unavailable. Try again shortly.'], providerStatus: 'failed' };
     state.strategy.research = appendResearchRun(state.strategy.research, failed, { preservePrevious: Boolean(state.strategy.research?.sources?.length || state.strategy.research?.meta?.researchedAt) });
@@ -1451,6 +1772,16 @@ function collectAudienceScope() {
   };
 }
 
+// The server refused the run before any provider work started (signed out,
+// no access, daily limit, paused). Not a research failure: nothing is
+// recorded in the strategy's run history.
+async function refusedRequestError(response, fallback) {
+  const error = new Error(await responseErrorMessage(response, fallback));
+  error.refused = true;
+  error.status = response.status;
+  return error;
+}
+
 async function responseErrorMessage(response, fallback) {
   let serverMessage = '';
   try {
@@ -1465,6 +1796,8 @@ async function responseErrorMessage(response, fallback) {
 
 async function startAudienceAnalysis() {
   if (!state.strategy?.idea) { navigate('strategy'); return; }
+  if (!brandRunAllowed()) return;
+  if (researchNeedsReview(currentResearch())) { navigate('research'); showToast('Research needs review. Downstream analysis is paused.', 'info'); return; }
   const scope = collectAudienceScope();
   if (!scope.primaryAudience || !scope.market) {
     navigate('audience');
@@ -1480,10 +1813,10 @@ async function startAudienceAnalysis() {
   navigate('audience');
   const requestController = beginRequest('audience');
   try {
-    const base = buildStrategyContext({ strategy: state.strategy, brand: state.brand, workspace: state.workspace });
+    const base = buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace });
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, audienceScope: scope, research: researchForStream(currentResearch()) };
     const response = await authenticatedFetch('/api/audience/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start the audience analysis service.'));
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start the audience analysis service.');
     if (!response.body) throw new Error('The audience analysis stream is unavailable right now. Refresh the page and try again.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -1539,6 +1872,8 @@ function selectedOpportunityLens() {
 
 async function startOpportunityAnalysis(lens = selectedOpportunityLens()) {
   if (!state.strategy?.idea) { navigate('strategy'); return; }
+  if (!brandRunAllowed()) return;
+  if (researchNeedsReview(currentResearch())) { navigate('research'); showToast('Research needs review. Downstream analysis is paused.', 'info'); return; }
   const readiness = currentOpportunityReadiness();
   if (readiness.bothMissing) { navigate('radar'); showToast('Research Market and Analyze Audience before opening the radar.', 'info'); return; }
   if (readiness.audienceEligibleCount === 0) { navigate('audience'); showToast('Review and validate at least one audience claim before opening the radar.', 'info'); return; }
@@ -1552,10 +1887,10 @@ async function startOpportunityAnalysis(lens = selectedOpportunityLens()) {
     const previousRadar = currentOpportunityRadar();
     const variation = (Number(previousRadar.meta?.variation) || 0) + 1;
     const previousOpportunities = (previousRadar.opportunities || []).map((item) => ({ title: item.title, strategicThesis: item.strategicThesis }));
-    const base = buildStrategyContext({ strategy: state.strategy, brand: state.brand, workspace: state.workspace });
+    const base = buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace });
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, research: currentResearch(), audience: state.strategy.audienceInsights, previousOpportunities, intelligenceStatus: { research: readiness.researchStatus, audience: readiness.audienceStatus } };
     const response = await authenticatedFetch('/api/opportunities/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context, lens, variation }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start Opportunity Radar.'));
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start Opportunity Radar.');
     if (!response.body) throw new Error('The Opportunity Radar stream is unavailable right now. Try again shortly.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -1608,6 +1943,8 @@ function updateCampaignProgress(stage) {
 
 async function startCampaignStrategy(section = 'all') {
   if (!state.strategy?.idea) { navigate('strategy'); return; }
+  if (!brandRunAllowed()) return;
+  if (researchNeedsReview(currentResearch())) { navigate('research'); showToast('Research needs review. Downstream analysis is paused.', 'info'); return; }
   const opportunity = selectedOpportunity();
   if (!opportunity) { navigate('radar'); showToast('Select an opportunity before developing a campaign strategy.', 'info'); return; }
   state.selectedSource = null;
@@ -1615,11 +1952,11 @@ async function startCampaignStrategy(section = 'all') {
   navigate('campaigns');
   const requestController = beginRequest('campaigns');
   try {
-    const base = buildStrategyContext({ strategy: state.strategy, brand: state.brand, workspace: state.workspace });
+    const base = buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace });
     const existing = currentCampaignStrategy();
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, research: currentResearch(), audience: state.strategy.audienceInsights, opportunity, campaignStrategy: existing };
     const response = await authenticatedFetch('/api/campaign/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context, existing, section }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start Campaign Strategy Studio.'));
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start Campaign Strategy Studio.');
     if (!response.body) throw new Error('The Campaign Strategy stream is unavailable right now. Try again shortly.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -1825,11 +2162,127 @@ function attachRadarEvents() {
   document.querySelectorAll('[data-action="develop-campaign"]').forEach((button) => button.addEventListener('click', () => { const radar = currentOpportunityRadar(); const opportunity = radar.opportunities?.find((item) => item.id === button.dataset.id); if (!opportunity) return; opportunity.status = 'selected'; state.strategy.selectedOpportunityId = opportunity.id; state.strategy.opportunityRadar = radar; persistStrategy(state.strategy); navigate('campaigns'); }));
 }
 
+
+function openOnboarding(view = 'choice') {
+  state.onboarding = createOnboardingSession();
+  if (view === 'questions') state.onboarding.view = 'questions';
+  if (view === 'sample') { state.onboarding.view = 'sample'; state.onboarding.sample = createSampleSession(); }
+  render();
+}
+
+function closeOnboarding(path) {
+  storage.saveOnboarding({ completedAt: new Date().toISOString(), path });
+  state.onboarding = null;
+  render();
+}
+
+function completeOnboarding() {
+  const answers = state.onboarding?.answers || {};
+  const prefill = buildOnboardingPrefill(answers);
+  if (prefill.brand.name || prefill.brand.industry || prefill.brand.audience) {
+    state.brand = {
+      ...state.brand,
+      ...(prefill.brand.name ? { name: prefill.brand.name } : {}),
+      ...(prefill.brand.industry ? { industry: prefill.brand.industry } : {}),
+      ...(prefill.brand.audience ? { audience: prefill.brand.audience } : {}),
+    };
+    storage.saveBrand(state.brand);
+  }
+  state.workspace = { ...state.workspace, ...prefill.workspace };
+  persistWorkspace();
+  // The first brief stays a draft: it is not saved and no research starts
+  // until the user chooses to.
+  state.strategy = { ...createDefaultStrategy(), ...prefill.strategy };
+  storage.saveOnboarding({ completedAt: new Date().toISOString(), path: 'questions' });
+  state.onboarding = null;
+  navigate('strategy');
+  showToast('Your answers filled the brand profile, workspace defaults and this brief. Edit anything.', 'success');
+}
+
+function attachOnboardingEvents() {
+  document.querySelectorAll('[data-onboarding-open]').forEach((element) => element.addEventListener('click', () => openOnboarding(element.dataset.onboardingOpen)));
+  document.querySelectorAll('[data-onboarding-action]').forEach((element) => element.addEventListener('click', (event) => {
+    const action = element.dataset.onboardingAction;
+    const onboarding = state.onboarding;
+    if (!onboarding && action !== 'dismiss') return;
+    if (action === 'dismiss' || action === 'choice-own') {
+      if (event.target.closest('.feedback-overlay') && event.target !== event.currentTarget && event.currentTarget.classList.contains('feedback-overlay')) return;
+      closeOnboarding(action === 'dismiss' ? 'dismissed' : 'own');
+      return;
+    }
+    if (action === 'choice-questions') { onboarding.view = 'questions'; render(); return; }
+    if (action === 'choice-sample') { onboarding.view = 'sample'; onboarding.sample = createSampleSession(); render(); return; }
+    if (action === 'next') { onboarding.step = Math.min(onboarding.step + 1, 5); render(); return; }
+    if (action === 'back') { onboarding.step = Math.max(onboarding.step - 1, 0); render(); return; }
+    if (action === 'skip-step') { onboarding.step = Math.min(onboarding.step + 1, 5); render(); return; }
+    if (action === 'finish') { completeOnboarding(); return; }
+    const sample = onboarding.sample;
+    if (!sample) return;
+    if (action === 'sample-fill') { sample.briefFilled = true; render(); return; }
+    if (action === 'sample-claim') {
+      const index = Number(element.dataset.index);
+      const decision = element.dataset.decision;
+      sample.claimStates[index] = sample.claimStates[index] === decision ? 'pending' : decision;
+      render();
+      return;
+    }
+    if (action === 'sample-opp') {
+      const index = Number(element.dataset.index);
+      sample.selectedOpportunity = sample.selectedOpportunity === index ? null : index;
+      render();
+      return;
+    }
+    if (action === 'sample-stage') {
+      const index = Number(element.dataset.stage);
+      if (sampleStageUnlocked(sample)[index]) { sample.stage = index; render(); }
+      return;
+    }
+    if (action === 'sample-next') { sample.stage = Math.min(sample.stage + 1, 4); render(); return; }
+    if (action === 'sample-back') { sample.stage = Math.max(sample.stage - 1, 0); render(); return; }
+    if (action === 'sample-leave') { closeOnboarding('example'); }
+  }));
+  document.querySelectorAll('[data-onboarding-chip]').forEach((element) => element.addEventListener('click', () => {
+    const onboarding = state.onboarding;
+    if (!onboarding) return;
+    const key = element.dataset.onboardingChip;
+    onboarding.answers[key] = onboarding.answers[key] === element.dataset.value ? '' : element.dataset.value;
+    render();
+  }));
+  document.querySelectorAll('[data-onboarding-starter]').forEach((element) => element.addEventListener('click', () => {
+    const onboarding = state.onboarding;
+    if (!onboarding) return;
+    onboarding.answers.question = onboarding.answers.question === element.dataset.onboardingStarter ? '' : element.dataset.onboardingStarter;
+    render();
+  }));
+  document.querySelectorAll('[data-onboarding-field]').forEach((element) => element.addEventListener('input', () => {
+    const onboarding = state.onboarding;
+    if (!onboarding) return;
+    onboarding.answers[element.dataset.onboardingField] = element.value;
+    // Advance buttons enable as soon as the step has a usable answer.
+    const next = document.querySelector('[data-onboarding-action="next"]');
+    if (next) next.disabled = !onboardingStepReady(onboarding.answers, onboarding.step);
+  }));
+}
+
+// Keep the address bar on the page actually shown, so a refresh, a shared
+// link or the back button lands where the user is (e.g. after sign-in sends
+// a deep link back to the workspace).
+function syncHashToPage() {
+  const hash = window.location.hash.slice(1);
+  if (!state.page || hash === state.page) return;
+  if (['how-it-works', 'capabilities', 'evidence'].includes(hash)) return;
+  if (state.page === 'landing' && !hash) return;
+  if (/[?&=]/.test(hash)) return;
+  window.history.replaceState(null, '', `#${state.page}`);
+}
+
 function render() {
+  teardownLandingMotion();
   if (state.auth.status === 'loading') {
     root.innerHTML = loadingPage();
     return;
   }
+  syncHashToPage();
   if (!state.auth.session || !isVerifiedUser(state.auth.user)) {
     if (state.auth.status === 'signed-in-unverified') state.page = 'verify-email';
     if (!PUBLIC_ROUTES.has(state.page)) state.page = state.auth.session ? 'verify-email' : 'landing';
@@ -1846,7 +2299,10 @@ function render() {
     renderPublic();
     return;
   }
-  const page = { dashboard: dashboardPage, strategy: strategyPage, research: researchPage, audience: audiencePage, brand: brandPage, radar: opportunityPage, campaigns: campaignPage, workspace: workspacePage }[state.page];
+  if (!state.onboarding && state.page === 'dashboard' && shouldOfferOnboarding({ strategies: state.strategies, brand: state.brand, record: storage.getOnboarding() })) {
+    state.onboarding = createOnboardingSession();
+  }
+  const page = { dashboard: dashboardPage, strategy: strategyPage, research: researchPage, audience: audiencePage, brand: brandPage, radar: opportunityPage, campaigns: campaignPage, history: historyPage, workspace: workspacePage }[state.page];
   if (!page) { state.page = 'dashboard'; return render(); }
   renderShell(page());
   if (state.page === 'strategy') attachStrategyEvents();
@@ -1856,6 +2312,7 @@ function render() {
   if (state.page === 'campaigns') attachCampaignEvents();
   if (state.page === 'brand') attachBrandEvents();
   if (state.page === 'workspace') attachWorkspaceEvents();
+  attachDeleteAccountEvents();
 }
 
 function navigate(page) {
@@ -1867,9 +2324,10 @@ function navigate(page) {
       state[runKey] = null;
     }
   });
-  if (requested !== state.page && requested !== 'verify-email') state.auth.feedback = null;
+  if (requested !== state.page) clearStaleAuthFeedback(requested);
   if (isProtectedRoute(requested) && !state.auth.session) {
     state.auth.redirectTo = requested;
+    state.auth.feedback = { type: 'info', message: 'Sign in to open your workspace.' };
     state.page = 'sign-in';
     window.location.hash = 'sign-in';
     render();
@@ -1889,11 +2347,21 @@ function navigate(page) {
 }
 
 function attachGlobalEvents() {
+  if (!window.__onboardingEscBound) {
+    window.__onboardingEscBound = true;
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !state.onboarding) return;
+      event.preventDefault();
+      closeOnboarding(state.onboarding.view === 'sample' ? 'sample-leave' : 'dismissed');
+    });
+  }
   attachThemeEvents();
   document.querySelectorAll('[data-route]').forEach((element) => element.addEventListener('click', (event) => { if (element.tagName === 'A') event.preventDefault(); document.body.classList.remove('menu-open'); if (element.dataset.newStrategy === 'true') state.strategy = createDefaultStrategy(); navigate(element.dataset.route); }));
   document.querySelectorAll('[data-action="open-menu"]').forEach((element) => element.addEventListener('click', () => document.body.classList.add('menu-open')));
   document.querySelectorAll('[data-action="close-menu"]').forEach((element) => element.addEventListener('click', () => document.body.classList.remove('menu-open')));
-  document.querySelectorAll('[data-action="help"]').forEach((element) => element.addEventListener('click', () => showToast('The product guide will be available as the workspace expands.', 'info')));
+  // The guide is the finished example workspace walkthrough: it starts no
+  // research and spends nothing, and it never touches the user's own data.
+  document.querySelectorAll('[data-action="help"]').forEach((element) => element.addEventListener('click', () => { document.body.classList.remove('menu-open'); openOnboarding('sample'); }));
   document.querySelectorAll('[data-action="open-feedback"]').forEach((element) => element.addEventListener('click', () => {
     state.betaFeedback = { open: true, sending: false, error: null };
     document.body.classList.remove('menu-open');
@@ -1912,6 +2380,7 @@ function attachGlobalEvents() {
     render();
   }));
   document.querySelector('[data-action="submit-access-request"]')?.addEventListener('click', () => { submitAccessRequest(); });
+  attachOnboardingEvents();
   document.querySelector('#beta-feedback-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const account = storage.capture();
@@ -1925,7 +2394,7 @@ function attachGlobalEvents() {
         body: JSON.stringify({ category: data.get('category'), message: data.get('message'), route: window.location.hash, clientTimestamp: new Date().toISOString() }),
       });
       if (!storage.isCurrent(account)) return;
-      if (!response.ok) throw new Error(await responseErrorMessage(response, 'Feedback could not be sent. Try again shortly.'));
+      if (!response.ok) throw await refusedRequestError(response, 'Feedback could not be sent. Try again shortly.');
       state.betaFeedback = { open: false, sending: false, error: null };
       render();
       showToast('Thanks — your beta feedback was sent.', 'success');
@@ -1941,13 +2410,27 @@ function attachGlobalEvents() {
     await loadCloudWorkspace();
   });
   document.querySelectorAll('[data-auth-action="sign-out"]').forEach((element) => element.addEventListener('click', async () => {
+    // An explicit sign-out ends on the public home page, not on Sign in with
+    // a "return to the workspace" redirect.
+    const previousPage = state.page;
+    state.page = 'landing';
+    state.auth.redirectTo = null;
     try {
       const { error } = await authService.signOut();
       if (error) throw error;
       await applyAuthState(null, null);
     } catch (error) {
+      state.page = previousPage;
       showToast(authErrorMessage(error), 'error');
     }
+  }));
+  document.querySelectorAll('[data-action="pin-strategy-brand"]').forEach((element) => element.addEventListener('click', async () => {
+    if (!state.strategy?.id) return;
+    const pinnedName = state.brand.name || 'the workspace Brand Voice';
+    state.strategy = pinBrandToStrategy(state.strategy, state.brand);
+    const saved = await persistStrategy(state.strategy);
+    render();
+    showToast(saved.cloudSaved || saved.localSaved ? `Pinned ${pinnedName} to this brief. Future runs stay on it.` : 'The brand could not be pinned. Try saving again when connected.', saved.cloudSaved || saved.localSaved ? 'success' : 'error');
   }));
   document.querySelectorAll('[data-action="open-strategy"]').forEach((element) => element.addEventListener('click', () => {
     const found = state.strategies.find((item) => item.id === element.dataset.id);
@@ -1980,7 +2463,7 @@ function attachStrategyEvents() {
     const account = storage.capture();
     const button = event.currentTarget;
     addCompetitors();
-    state.strategy = collectStrategyBrief(state.strategy, new FormData(form));
+    state.strategy = pinNewStrategyBrief(collectStrategyBrief(state.strategy, new FormData(form)));
     button.disabled = true;
     const saved = await persistStrategy(state.strategy);
     if (!storage.isCurrent(account)) return;
@@ -2002,7 +2485,7 @@ function attachStrategyEvents() {
     document.querySelector('#idea-error').textContent = '';
     document.querySelector('#market-error').textContent = '';
     addCompetitors();
-    state.strategy = { ...collectStrategyBrief(state.strategy, data), status: 'draft', research: null };
+    state.strategy = pinNewStrategyBrief({ ...collectStrategyBrief(state.strategy, data), status: 'draft', research: null });
     persistStrategy(state.strategy);
     startResearch();
   });
@@ -2042,7 +2525,7 @@ function updateVoicePreview() {
 
 function saveBrand() {
   const nextBrand = collectBrandForm();
-  if (!nextBrand.name && !nextBrand.description) { showToast('Add a brand name or description before saving.', 'error'); document.querySelector('#brand-name').focus(); return; }
+  // Empty profiles are valid workspace defaults and must remain clearable.
   state.brand = nextBrand; storage.saveBrand(state.brand); persistWorkspace(); showToast('Brand voice saved.', 'success'); render();
 }
 
@@ -2072,6 +2555,95 @@ function persistWorkspace() {
   if (!storage.isCurrent(account)) return;
   const localSaved = storage.saveWorkspace(state.workspace);
   if (state.cloud.repository) state.cloud.repository.saveWorkspace({ ...state.workspace, brandProfile: state.brand }).catch(() => { if (storage.isCurrent(account)) showToast(localSaved ? 'Saved on this device only. Cloud sync is unavailable; try saving again when connected.' : 'Changes could not be saved. Keep this page open and try again.', localSaved ? 'info' : 'error'); });
+}
+
+async function handleDeleteAccountSubmit(form) {
+  const password = form.querySelector('#delete-account-password').value;
+  const confirmText = form.querySelector('#delete-account-confirm').value.trim();
+  if (confirmText !== 'DELETE') {
+    state.deleteAccount.error = 'Type DELETE in capitals to confirm permanent deletion.';
+    render();
+    return;
+  }
+  if (!password) {
+    state.deleteAccount.error = 'Enter your password to confirm account deletion.';
+    render();
+    return;
+  }
+  const userId = state.auth.user?.id;
+  if (!userId || state.cloud.repository?.workspaceId !== userId) {
+    state.deleteAccount.error = 'Your session changed. Sign in again before deleting your account.';
+    render();
+    return;
+  }
+  state.deleteAccount.working = true;
+  state.deleteAccount.error = null;
+  render();
+  try {
+    // Order matters: prove identity, then remove cloud data, then the auth
+    // record (after which Firestore deletes could no longer be authorized),
+    // then this device's local copy. Every step is safe to retry.
+    await authService.reauthenticate(password);
+  } catch (error) {
+    state.deleteAccount.working = false;
+    state.deleteAccount.error = /wrong-password|invalid-credential/.test(String(error?.code || ''))
+      ? 'That password did not match this account. Nothing was deleted.'
+      : authErrorMessage(error);
+    render();
+    return;
+  }
+  try {
+    await state.cloud.repository.deleteAccountData();
+  } catch (error) {
+    state.deleteAccount.working = false;
+    const stage = error?.deletionStage === 'workspace' ? 'the workspace record' : error?.deletionStage === 'tombstone' ? 'the deletion lock' : 'your saved strategies';
+    state.deleteAccount.error = `Deleting ${stage} failed partway (${error?.strategiesDeleted || 0} strategies removed). Your sign-in was not touched - try again to finish the job.`;
+    render();
+    return;
+  }
+  if (state.auth.user?.id !== userId) {
+    state.deleteAccount.working = false;
+    state.deleteAccount.error = 'The signed-in account changed during deletion. Cloud data for the original account was removed; sign in again to finish removing its sign-in.';
+    render();
+    return;
+  }
+  try {
+    await authService.deleteAuthUser();
+  } catch (error) {
+    state.deleteAccount.working = false;
+    state.deleteAccount.error = 'Your workspace data was deleted, but removing the sign-in failed. Try again - the remaining step only removes the sign-in.';
+    render();
+    return;
+  }
+  storage.clearAccountData(userId);
+  state.deleteAccount = { open: false, working: false, error: null };
+  await applyAuthState(null, null);
+  // applyAuthState clears feedback and routes to landing; land on sign-in
+  // instead, where the confirmation is actually rendered.
+  state.auth.feedback = { type: 'success', message: 'Your MarketMind account and cloud workspace data were deleted, and the copy on this device was removed. Other devices may remain signed in temporarily. Their local copies are not removed by this action.' };
+  state.page = 'sign-in';
+  window.history.replaceState(null, '', '#sign-in');
+  render();
+}
+
+function attachDeleteAccountEvents() {
+  document.querySelector('[data-action="open-delete-account"]')?.addEventListener('click', () => {
+    state.deleteAccount = { open: true, working: false, error: null };
+    render();
+  });
+  document.querySelectorAll('[data-action="close-delete-account"]').forEach((element) => element.addEventListener('click', (event) => {
+    // The overlay closes only on a click on itself; inner dialog clicks bubble
+    // up to it and must not close the dialog (the submit button included).
+    if (element.classList.contains('feedback-overlay') && event.target !== element) return;
+    if (state.deleteAccount.working) return;
+    state.deleteAccount = { open: false, working: false, error: null };
+    render();
+  }));
+  document.querySelector('#delete-account-form')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (state.deleteAccount.working) return;
+    handleDeleteAccountSubmit(event.currentTarget);
+  });
 }
 
 function attachWorkspaceEvents() {
@@ -2131,7 +2703,7 @@ function notifyStageError(error, fallback) {
 function showToast(message, type = 'info') {
   const region = document.querySelector('#toast-region');
   if (!region) return;
-  const toast = document.createElement('div'); toast.className = `toast ${type}`; toast.innerHTML = `${type === 'success' ? icon('check', 15) : icon('sparkles', 15)}<span>${escapeHtml(message)}</span>`; region.append(toast); window.setTimeout(() => toast.remove(), 3200);
+  const toast = document.createElement('div'); toast.className = `toast ${type}`; toast.innerHTML = `${type === 'success' ? icon('check', 15) : icon('alert', 15)}<span>${escapeHtml(message)}</span>`; region.append(toast); window.setTimeout(() => toast.remove(), type === 'error' ? 7000 : 3200);
 }
 
 window.addEventListener('hashchange', () => {
@@ -2143,8 +2715,9 @@ window.addEventListener('hashchange', () => {
   if (state.auth.status === 'loading') return;
   if (isProtectedRoute(requested) && !state.auth.session) {
     state.auth.redirectTo = requested;
-    state.page = 'landing';
-    window.history.replaceState(null, '', '#landing');
+    state.auth.feedback = { type: 'info', message: 'Sign in to open your workspace.' };
+    state.page = 'sign-in';
+    window.history.replaceState(null, '', '#sign-in');
     render();
     return;
   }
@@ -2155,21 +2728,32 @@ window.addEventListener('hashchange', () => {
     render();
     return;
   }
-  if (requested !== state.page && requested !== 'verify-email') state.auth.feedback = null;
+  if (requested !== state.page) clearStaleAuthFeedback(requested);
   state.page = requested;
   render();
 });
 
 async function bootstrap() {
   if (isProtectedRoute(state.page)) {
+    // A deep link into the workspace: send signed-out visitors to sign in
+    // (not the marketing page) and come back here afterwards. A signed-in
+    // session restores the requested route in applyAuthState.
     state.auth.redirectTo = state.page;
-    state.page = 'landing';
-    window.history.replaceState(null, '', '#landing');
+    state.page = 'sign-in';
+    window.history.replaceState(null, '', '#sign-in');
   }
   render();
   const initial = await authService.init();
+  if (initial.actionForwarding) {
+    // The browser is being forwarded to Firebase's default action handler to
+    // complete an email action this app does not handle itself. Keep the
+    // loading page until navigation takes over.
+    return;
+  }
   state.auth.configured = initial.configured;
   state.auth.error = initial.error || null;
+  state.auth.actionError = initial.actionError || null;
+  state.auth.actionSuccess = initial.actionSuccess || null;
   const subscription = await authService.onAuthStateChange((event, session) => {
     if (event === 'PASSWORD_RECOVERY') {
       state.auth.session = session;

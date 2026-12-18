@@ -1,0 +1,213 @@
+// Generation access policy and durable usage caps.
+//
+// Every provider-spending stream request passes through decideGenerationAccess
+// after the Firebase token is verified. The policy is driven entirely by env:
+//
+//   BETA_ACCESS_MODE=invite-only (default)  only BETA_ALLOWED_EMAILS may generate.
+//   BETA_ACCESS_MODE=public                  any verified account may generate,
+//                                            within per-user and global daily caps.
+//   GENERATION_DISABLED=true                 kill switch: nobody may generate.
+//
+// Public mode is safe by default: strangers are capped by a durable counter
+// (Upstash Redis REST / Vercel KV). Without a durable store, public generation
+// fails closed for non-allowlisted accounts, because per-instance memory on
+// serverless cannot bound total spend. PUBLIC_ALLOW_MEMORY_QUOTA=true opts a
+// single long-running server (local dev) into the in-memory counter.
+//
+// Allowlisted accounts keep working in both modes and are not counted against
+// the public caps, so the owner can always use the product.
+
+import { decideBetaAccess, parseAllowedEmails, normalizeEmail } from './access.mjs';
+
+export const DEFAULT_PUBLIC_DAILY_USER_LIMIT = 12;
+export const DEFAULT_PUBLIC_DAILY_GLOBAL_LIMIT = 150;
+const COUNTER_TTL_SECONDS = 60 * 60 * 48;
+
+function envValue(env, name) {
+  return String(env?.[name] ?? '').trim();
+}
+
+function truthy(value) {
+  return /^(1|true|yes|on)$/i.test(String(value || '').trim());
+}
+
+function positiveInteger(value, fallback) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  return Math.floor(parsed);
+}
+
+export function accessMode(env = {}) {
+  return envValue(env, 'BETA_ACCESS_MODE').toLowerCase() === 'public' ? 'public' : 'invite-only';
+}
+
+export function publicLimits(env = {}) {
+  return {
+    perUser: positiveInteger(env?.PUBLIC_DAILY_USER_LIMIT, DEFAULT_PUBLIC_DAILY_USER_LIMIT),
+    global: positiveInteger(env?.PUBLIC_DAILY_GLOBAL_LIMIT, DEFAULT_PUBLIC_DAILY_GLOBAL_LIMIT),
+  };
+}
+
+// Browser-safe summary for the public runtime config. No emails, no store
+// details, no counts.
+export function publicAccessSummary(env = {}) {
+  const mode = accessMode(env);
+  return {
+    mode,
+    generationEnabled: !truthy(env?.GENERATION_DISABLED),
+    ...(mode === 'public' ? { dailyLimit: publicLimits(env).perUser } : {}),
+  };
+}
+
+export function utcDay(now = Date.now()) {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+export function secondsUntilUtcMidnight(now = Date.now()) {
+  const day = utcDay(now);
+  return Math.max(1, Math.ceil((Date.parse(`${day}T00:00:00.000Z`) + 86400000 - now) / 1000));
+}
+
+function redisCredentials(env = {}) {
+  const url = envValue(env, 'UPSTASH_REDIS_REST_URL') || envValue(env, 'KV_REST_API_URL');
+  const token = envValue(env, 'UPSTASH_REDIS_REST_TOKEN') || envValue(env, 'KV_REST_API_TOKEN');
+  if (!url || !token || !/^https:\/\//i.test(url)) return null;
+  return { url: url.replace(/\/+$/, ''), token };
+}
+
+export function createMemoryQuotaStore() {
+  const counters = new Map();
+  return {
+    kind: 'memory',
+    durable: false,
+    async increment(key, by = 1) {
+      const next = (counters.get(key) || 0) + by;
+      counters.set(key, next);
+      if (counters.size > 20000) {
+        const today = utcDay();
+        for (const existing of counters.keys()) if (!existing.includes(today)) counters.delete(existing);
+      }
+      return next;
+    },
+    reset() { counters.clear(); },
+  };
+}
+
+export function createRedisQuotaStore({ url, token }, fetchImpl = globalThis.fetch) {
+  return {
+    kind: 'redis',
+    durable: true,
+    async increment(key, by = 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      try {
+        const response = await fetchImpl(`${url}/pipeline`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify([
+            by >= 0 ? ['INCRBY', key, String(by)] : ['DECRBY', key, String(-by)],
+            ['EXPIRE', key, String(COUNTER_TTL_SECONDS)],
+          ]),
+          signal: controller.signal,
+        });
+        if (!response.ok) throw Object.assign(new Error('Usage store rejected the request.'), { code: 'QUOTA_STORE_UNAVAILABLE' });
+        const payload = await response.json();
+        const value = Number(Array.isArray(payload) ? payload[0]?.result : NaN);
+        if (!Number.isFinite(value)) throw Object.assign(new Error('Usage store returned an invalid counter.'), { code: 'QUOTA_STORE_UNAVAILABLE' });
+        return value;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+
+const sharedMemoryStore = createMemoryQuotaStore();
+
+export function resetUsageLimitsForTests() {
+  sharedMemoryStore.reset();
+}
+
+export function quotaStoreFor(env = {}, fetchImpl = globalThis.fetch) {
+  const credentials = redisCredentials(env);
+  if (credentials) return createRedisQuotaStore(credentials, fetchImpl);
+  return sharedMemoryStore;
+}
+
+const MESSAGES = {
+  disabled: 'Research and generation are paused for maintenance right now. Your workspace and saved work are still available. Please try again later.',
+  notAllowlisted: 'MarketMind is in an invite-only pilot. Your account is registered, but research and generation access is not turned on for it yet. Access is added by hand in small waves as seats open.',
+  publicUnavailable: 'Free research and generation are not available right now. Your workspace and saved work are still available. Please try again later.',
+  userLimit: (limit) => `You have used today's ${limit} free research and generation runs. Your limit resets at 00:00 UTC. Your saved work is still available.`,
+  globalLimit: 'MarketMind has reached today\'s free usage limit for all accounts. It resets at 00:00 UTC. Your saved work is still available.',
+};
+
+// Phase 1, before the request body is read: decides whether this account may
+// generate at all. Never touches the usage counters.
+// Returns { allowed: true, metered: boolean } or
+// { allowed: false, status, code, message }.
+export function checkGenerationAccess({ email = '', env = {}, store } = {}) {
+  if (truthy(env?.GENERATION_DISABLED)) {
+    return { allowed: false, status: 503, code: 'generation-disabled', message: MESSAGES.disabled };
+  }
+  const allowlisted = decideBetaAccess({ email, mode: 'invite-only', allowlist: env?.BETA_ALLOWED_EMAILS }).allowed;
+  if (allowlisted) return { allowed: true, metered: false, reason: 'allowlisted' };
+
+  if (accessMode(env) !== 'public') {
+    return { allowed: false, status: 403, code: 'not-allowlisted', message: MESSAGES.notAllowlisted };
+  }
+
+  const normalized = normalizeEmail(email);
+  if (!normalized || !parseAllowedEmails(normalized).length) {
+    return { allowed: false, status: 403, code: 'invalid-email', message: MESSAGES.publicUnavailable };
+  }
+
+  const limits = publicLimits(env);
+  if (limits.perUser === 0 || limits.global === 0) {
+    return { allowed: false, status: 503, code: 'public-closed', message: MESSAGES.publicUnavailable };
+  }
+
+  const quotaStore = store || quotaStoreFor(env);
+  if (!quotaStore.durable && !truthy(env?.PUBLIC_ALLOW_MEMORY_QUOTA)) {
+    // Serverless memory cannot cap total spend, so public generation stays
+    // closed until a durable usage store is configured.
+    return { allowed: false, status: 503, code: 'quota-store-missing', message: MESSAGES.publicUnavailable };
+  }
+  return { allowed: true, metered: true, reason: 'public' };
+}
+
+// Phase 2, after the body is valid and right before provider spend: counts the
+// run against the per-user and global daily caps for metered (public) users.
+export async function consumeGenerationQuota({ email = '', uidKey = '', env = {}, now = Date.now(), store } = {}) {
+  const limits = publicLimits(env);
+  const quotaStore = store || quotaStoreFor(env);
+  const day = utcDay(now);
+  const retryAfterSeconds = secondsUntilUtcMidnight(now);
+  const userKey = `mm:usage:${day}:user:${uidKey || normalizeEmail(email)}`;
+  const globalKey = `mm:usage:${day}:global`;
+  try {
+    const userCount = await quotaStore.increment(userKey, 1);
+    if (userCount > limits.perUser) {
+      return { allowed: false, status: 429, code: 'daily-user-limit', message: MESSAGES.userLimit(limits.perUser), retryAfterSeconds, limit: limits.perUser };
+    }
+    const globalCount = await quotaStore.increment(globalKey, 1);
+    if (globalCount > limits.global) {
+      await quotaStore.increment(userKey, -1).catch(() => {});
+      return { allowed: false, status: 429, code: 'daily-global-limit', message: MESSAGES.globalLimit, retryAfterSeconds };
+    }
+    return { allowed: true, remaining: Math.max(0, limits.perUser - userCount), limit: limits.perUser };
+  } catch {
+    // A usage store outage must never turn into unmetered public spend.
+    return { allowed: false, status: 503, code: 'quota-store-unavailable', message: MESSAGES.publicUnavailable };
+  }
+}
+
+// Convenience for callers and tests that want both phases at once.
+export async function decideGenerationAccess(options = {}) {
+  const access = checkGenerationAccess(options);
+  if (!access.allowed || !access.metered) return access.allowed ? { ...access, counted: false } : access;
+  const quota = await consumeGenerationQuota(options);
+  return quota.allowed ? { ...access, ...quota, counted: true } : quota;
+}

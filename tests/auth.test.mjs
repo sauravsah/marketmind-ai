@@ -16,7 +16,7 @@ test('public and legacy routes resolve to the landing or equivalent workspace ro
 });
 
 test('unauthenticated users are redirected to sign in with their intended stage retained', () => {
-  assert.deepEqual(decideAuthRoute('radar', null), { route: 'landing', redirectTo: 'radar' });
+  assert.deepEqual(decideAuthRoute('radar', null), { route: 'sign-in', redirectTo: 'radar' });
   assert.deepEqual(decideAuthRoute('landing', null), { route: 'landing' });
 });
 

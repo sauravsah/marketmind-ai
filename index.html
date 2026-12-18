@@ -1,55 +1,15 @@
 <!doctype html>
 <html lang="en">
   <head>
-<!-- Analytics (GA + self-hosted Umami, aggregate only). Loaded only on the
-     live site so local development and automated QA never send telemetry. -->
-<script>
-  // Email action links carry one-time codes in the query. Move the Firebase
-  // parameters out of the URL before anything else loads so they can never
-  // reach analytics pageviews, referrers, or third-party requests. js/auth.js
-  // reads them back from sessionStorage. Non-Firebase params stay in place.
-  (function () {
-    if (!location.search) return;
-    var FIREBASE_PARAMS = ['mode', 'oobCode', 'apiKey', 'lang', 'continueUrl'];
-    var params = new URLSearchParams(location.search);
-    var stashed = new URLSearchParams();
-    var moved = false;
-    FIREBASE_PARAMS.forEach(function (name) {
-      var value = params.get(name);
-      if (value !== null) { stashed.set(name, value); params.delete(name); moved = true; }
-    });
-    if (!moved) return;
-    try { sessionStorage.setItem('marketmind.email-action', stashed.toString()); } catch (e) { return; }
-    var rest = params.toString();
-    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
-  })();
-</script>
-<script>
-  (function () {
-    var host = location.hostname;
-    if (host !== 'marketmind-ai-five.vercel.app') return;
-    var ga = document.createElement('script');
-    ga.async = true;
-    ga.src = 'https://www.googletagmanager.com/gtag/js?id=G-G4Q8FCXC3E';
-    document.head.appendChild(ga);
-    window.dataLayer = window.dataLayer || [];
-    window.gtag = function () { dataLayer.push(arguments); };
-    gtag('js', new Date());
-    gtag('config', 'G-G4Q8FCXC3E');
-    var umami = document.createElement('script');
-    umami.defer = true;
-    umami.src = 'https://saurav-analytics.netlify.app/script.js';
-    umami.setAttribute('data-website-id', '25a3af2d-6aa6-4ec1-99c1-97b45a362cb0');
-    document.head.appendChild(umami);
-  })();
-</script>
-
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#101010">
+    <script src="/js/boot/email-action-stash.js"></script>
+    <script src="/js/boot/analytics.js"></script>
+    <meta name="theme-color" content="#05060b">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon.ico" sizes="32x32">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
     <meta name="description" content="MarketMind AI — turn what's happening in the market into what your brand should do next.">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="MarketMind AI">
@@ -65,7 +25,10 @@
     <meta name="twitter:description" content="MarketMind AI — turn what's happening in the market into what your brand should do next.">
     <meta name="twitter:image" content="https://marketmind-ai-five.vercel.app/og-image.png">
     <title>MarketMind AI — Marketing intelligence for what comes next</title>
+    <link rel="preload" href="/fonts/geist-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/bricolage-grotesque-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/design.css">
   </head>
   <body>
     <div id="app"></div>

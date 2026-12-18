@@ -21,7 +21,9 @@ import { assessIntelligence, campaignFreshness, journeyStageReview, researchIsSt
 import { applyCampaignOverrides, campaignSectionHasContent, regenerateConfirmCopy } from './client/campaign.js';
 import { storage } from './storage.js';
 import { collectStrategyBrief } from './strategy-brief.js';
-import { authService, authErrorMessage, authenticatedFetch, describeEmailActionError, emailActionParams } from './auth.js';
+import { authService, authErrorMessage, authenticatedFetch, describeEmailActionError, emailActionParams, getRuntimeAccess } from './auth.js';
+import { signUpAccessNote } from './client/access-copy.js';
+import { landingV4Body } from './landing-v4.js';
 import { createWorkspaceRepository, summarizeMigration } from './repository.js';
 import { decideAuthRoute, isProtectedRoute, isVerifiedUser, routeFromHash as mapHashRoute, PUBLIC_ROUTES } from './auth-routes.js';
 import {
@@ -252,34 +254,23 @@ function sanitizeProductCopy(markup) {
     .replaceAll('No creative territories are available yet. Regenerate this section when an AI provider is connected.', 'No creative territories are available yet. Try again when strategy generation is available.');
 }
 
+const CONTACT_URL = 'mailto:sauravsahbrj@gmail.com';
+
+function legalLinks() {
+  return `<nav class="public-footer-links" aria-label="Legal"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="${CONTACT_URL}" target="_blank" rel="noopener">Contact</a></nav>`;
+}
+
 function loadingPage() {
   return `<div class="public-loading"><div class="brand-lockup"><div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div><div><div class="brand-name">MarketMind</div><div class="brand-caption">MARKETING INTELLIGENCE</div></div></div><p>Preparing your workspace…</p></div>`;
 }
 
 function publicHeader() {
-  return `<header class="public-header"><a class="public-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a><nav class="public-nav" aria-label="Public navigation"><a href="#how-it-works">How it works</a><a href="#capabilities">Capabilities</a><a href="#evidence">Evidence philosophy</a></nav><button class="public-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="public-mobile-nav" data-action="toggle-public-nav"><span></span><span></span><span></span></button><div class="public-nav-panel" id="public-mobile-nav" aria-label="Mobile navigation"><a href="#how-it-works">How it works</a><a href="#capabilities">Capabilities</a><a href="#evidence">Evidence philosophy</a></div><div class="public-actions"><div class="public-theme-toggle">${themeToggleMarkup()}</div><button class="button button-ghost" type="button" data-route="sign-in">Sign in</button><button class="button button-primary" type="button" data-route="sign-up">Get started ${icon('arrow', 15)}</button></div></header>`;
-}
-
-function landingVisualMap() {
-  const stages = [
-    { number: '01', title: 'Strategy', detail: 'Frame the decision clearly.', output: 'A focused brief', icon: 'book', tone: 'green' },
-    { number: '02', title: 'Market', detail: 'See what is changing now.', output: 'A sourced signal set', icon: 'radar', tone: 'green' },
-    { number: '03', title: 'Audience', detail: 'Map people, tensions, and gaps.', output: 'An evidence-aware audience map', icon: 'message', tone: 'violet' },
-    { number: '04', title: 'Radar', detail: 'Compare openings worth exploring.', output: 'A ranked opportunity shortlist', icon: 'radar', tone: 'amber' },
-    { number: '05', title: 'Campaign', detail: 'Give the choice a strategic shape.', output: 'A grounded campaign direction', icon: 'layers', tone: 'green' },
-  ];
-  return `<section class="decision-map" id="workflow-map" aria-labelledby="decision-map-title"><div class="decision-map-heading"><div><div class="eyebrow">THE WHOLE SYSTEM AT A GLANCE</div><h2 id="decision-map-title">Five stages.<br><em>One clearer next move.</em></h2></div><p>Each stage hands a more useful piece of context to the next. The result is a connected path from an open question to a campaign direction your team can explain.</p></div><div class="decision-map-visual"><div class="decision-map-track" aria-hidden="true"></div><ol class="decision-map-nodes">${stages.map((stage, index) => `<li class="decision-map-node tone-${stage.tone}"><div class="decision-map-node-top"><span class="decision-map-number">${stage.number}</span><span class="decision-map-icon">${icon(stage.icon, 17)}</span></div><h3>${stage.title}</h3><p>${stage.detail}</p><span class="decision-map-output"><i></i>${stage.output}</span>${index < stages.length - 1 ? `<span class="decision-map-arrow" aria-hidden="true">${icon('arrow', 15)}</span>` : ''}</li>`).join('')}</ol></div><div class="decision-map-legend" aria-label="Evidence labels used in the workflow"><span><i class="evidence-dot observed"></i>Observed</span><span><i class="evidence-dot inferred"></i>Inferred</span><span><i class="evidence-dot hypothesis"></i>Hypothesis</span><span><i class="evidence-dot unknown"></i>Unknown</span><small>Evidence stays visible as the work moves forward.</small></div></section>`;
+  const links = '<a href="#how-it-works" data-scroll-to="how-it-works">How it works</a><a href="#capabilities" data-scroll-to="capabilities">Capabilities</a><a href="#evidence" data-scroll-to="evidence">Evidence</a>';
+  return `<header class="public-header lx-header" data-lx-header><a class="public-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a><nav class="public-nav" aria-label="Public navigation">${links}</nav><div class="public-actions"><div class="public-theme-toggle">${themeToggleMarkup()}</div><button class="button button-ghost" type="button" data-route="sign-in">Sign in</button><button class="button button-primary" type="button" data-route="sign-up" data-magnetic>Get started ${icon('arrow', 15)}</button></div><button class="public-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="public-mobile-nav" data-action="toggle-public-nav"><span></span><span></span><span></span></button><div class="public-nav-panel" id="public-mobile-nav" aria-label="Mobile navigation">${links}<button class="button button-ghost" type="button" data-route="sign-in">Sign in</button></div></header>`;
 }
 
 function landingPage() {
-  const stages = [
-    ['01', 'Strategy', 'Start with the decision, launch, or challenge you need to understand.'],
-    ['02', 'Market intelligence', 'Bring current market evidence and source context into the room.'],
-    ['03', 'Audience intelligence', 'Map motivations, barriers, behavior, and unknowns with humility.'],
-    ['04', 'Opportunity radar', 'Connect the strongest signals into opportunities worth exploring.'],
-    ['05', 'Campaign strategy', 'Turn a selected opportunity into a grounded campaign direction.'],
-  ];
-  return `<div class="public-page landing-page"><div class="public-shell">${publicHeader()}<main><section class="landing-hero"><div class="hero-ambient hero-ambient-one"></div><div class="hero-ambient hero-ambient-two"></div><div class="landing-hero-copy"><div class="eyebrow"><span class="status-pulse"></span> MARKETING INTELLIGENCE FOR WHAT COMES NEXT</div><h1>Know what is changing.<br><em>Decide what to do next.</em></h1><p>MarketMind helps marketing teams and founders move from a sharp question to a clear, evidence-aware direction — without confusing confident language for certainty.</p><div class="landing-hero-actions"><button class="button button-primary button-large" type="button" data-route="sign-up">Explore your next move ${icon('arrow', 17)}</button><button class="text-button" type="button" data-route="sign-in">Already have an account? Sign in</button></div><div class="landing-proof-line"><span>${icon('check', 14)} Current signals, clearly sourced</span><span>${icon('check', 14)} One connected workflow</span><span>${icon('check', 14)} No invented evidence</span></div></div><div class="landing-hero-visual" aria-label="A visual preview of the MarketMind workflow"><div class="visual-ring ring-large"></div><div class="visual-ring ring-small"></div><div class="visual-core"><span class="visual-core-dot"></span><small>YOUR QUESTION</small><strong>What changed<br>around us?</strong></div><div class="visual-chip visual-chip-top"><span class="chip-dot green"></span> Market signal <strong>Observed</strong></div><div class="visual-chip visual-chip-right"><span class="chip-dot violet"></span> Audience context <strong>Inferred</strong></div><div class="visual-chip visual-chip-bottom"><span class="chip-dot amber"></span> Next move <strong>To explore</strong></div><div class="visual-axis axis-one"></div><div class="visual-axis axis-two"></div><div class="visual-axis axis-three"></div></div></section><section class="landing-intro" id="how-it-works"><div><div class="eyebrow">A BETTER ORDER OF OPERATIONS</div><h2>From noise to<br><em>direction.</em></h2></div><p>MarketMind keeps strategy, research, audience understanding, opportunity selection, and campaign planning in one deliberate path. Every stage adds context to the next — and keeps the boundary between evidence and interpretation visible.</p></section><section class="workflow-section"><div class="workflow-line" aria-hidden="true"></div><div class="workflow-cards">${stages.map(([number, title, detail]) => `<article class="workflow-card"><div class="workflow-card-number">${number}</div><div class="workflow-card-icon">${icon(number === '01' ? 'book' : number === '02' ? 'radar' : number === '03' ? 'message' : number === '04' ? 'radar' : 'layers', 19)}</div><h3>${title}</h3><p>${detail}</p><span class="workflow-card-arrow">${icon('arrow', 15)}</span></article>`).join('')}</div></section><section class="capabilities-section" id="capabilities"><div class="section-intro"><div class="eyebrow">THE INTELLIGENCE LAYER</div><h2>Make the next decision<br><em>feel less foggy.</em></h2><p>Each capability is useful on its own. Together, they create a shared line of sight from what is happening to what your team can credibly do about it.</p></div><div class="capability-grid"><article class="capability-card capability-wide"><div class="capability-index">01 · MARKET</div><h3>See the field as it is moving.</h3><p>Search current signals across news, category, culture, competitors, technology, and events. Explore sources, freshness, confidence, and contradictions before a conclusion is drawn.</p><div class="capability-visual market-visual"><span class="bar bar-one"></span><span class="bar bar-two"></span><span class="bar bar-three"></span><span class="bar bar-four"></span><span class="bar bar-five"></span><span class="market-label">CURRENT<br>SIGNALS</span></div></article><article class="capability-card"><div class="capability-index">02 · AUDIENCE</div><h3>Understand the people inside the problem.</h3><p>Turn context into a model of motivations, frictions, decision moments, and behavioral tensions — with unknowns kept explicit.</p><div class="audience-visual"><span>OBSERVED</span><span>INFERRED</span><span>HYPOTHESIS</span><span>UNKNOWN</span></div></article><article class="capability-card"><div class="capability-index">03 · OPPORTUNITY</div><h3>Find the openings worth a closer look.</h3><p>Connect market evidence, audience context, brand fit, timing, and actionability into a shortlist your team can compare.</p><div class="opportunity-visual"><span class="opportunity-point point-a"></span><span class="opportunity-point point-b"></span><span class="opportunity-point point-c"></span><span class="opportunity-path"></span></div></article><article class="capability-card capability-wide campaign-capability"><div class="capability-index">04 · CAMPAIGN STRATEGY</div><h3>Give the chosen opportunity a strategic shape.</h3><p>Develop the role, audience, objective, platforms, territories, phases, and measurement logic around the opportunity you selected. Production stays a separate, explicit future boundary.</p><div class="campaign-visual"><span class="campaign-block active">OPPORTUNITY</span><span class="campaign-connector"></span><span class="campaign-block">CAMPAIGN<br>DIRECTION</span><span class="campaign-connector"></span><span class="campaign-block muted">PHASE 06<br>NOT HERE</span></div></article></div></section><section class="evidence-section" id="evidence"><div class="evidence-quote"><div class="eyebrow">THE MARKETMIND PROMISE</div><h2>Useful confidence<br><em>has edges.</em></h2><p>We separate observed facts from interpretation, hypothesis, and unknown. Sources stay close to the claims they support. When live evidence or synthesis is unavailable, the product says so.</p><button class="text-button" type="button" data-route="sign-up">See the workflow in action ${icon('arrow', 15)}</button></div><div class="evidence-list"><div><span class="evidence-dot observed"></span><div><strong>Observed</strong><p>What the available evidence directly supports.</p></div></div><div><span class="evidence-dot inferred"></span><div><strong>Inferred</strong><p>A reasoned reading that should stay connected to its source.</p></div></div><div><span class="evidence-dot hypothesis"></span><div><strong>Hypothesis</strong><p>A promising idea to test, not a fact to repeat.</p></div></div><div><span class="evidence-dot unknown"></span><div><strong>Unknown</strong><p>An honest gap where more evidence is needed.</p></div></div></div></section><section class="landing-preview"><div class="preview-copy"><div class="eyebrow">A QUIETER WAY TO WORK</div><h2>One question.<br><em>Five connected moves.</em></h2><p>Use the progression rail to move forward when a stage is ready, revisit completed work whenever you need, and keep Brand Voice and Workspace settings available without competing with the main journey.</p></div><div class="preview-window"><div class="preview-window-top"><span class="preview-dot"></span><span class="preview-dot"></span><span class="preview-dot"></span><span>MARKETMIND / STRATEGY</span></div><div class="preview-rail"><span class="preview-stage active"><b>01</b>Strategy</span><span class="preview-stage"><b>02</b>Market</span><span class="preview-stage"><b>03</b>Audience</span><span class="preview-stage"><b>04</b>Radar</span><span class="preview-stage"><b>05</b>Campaign</span></div><div class="preview-window-body"><div class="preview-kicker">STRATEGY QUESTION</div><strong>What should we<br><em>figure out next?</em></strong><div class="preview-input"></div><div class="preview-input short"></div><div class="preview-button">Continue ${icon('arrow', 13)}</div></div></div></section><section class="landing-cta"><div><div class="eyebrow">YOUR NEXT MOVE STARTS HERE</div><h2>Bring the question.<br><em>Leave with direction.</em></h2></div><div><p>Create a workspace for the decisions your team is already trying to make.</p><button class="button button-primary button-large" type="button" data-route="sign-up">Create your workspace ${icon('arrow', 17)}</button></div></section></main><footer class="public-footer"><span>MARKETMIND AI</span><span>Marketing intelligence for what comes next.</span><span>© ${new Date().getFullYear()}</span></footer></div></div>`;
+  return `<div class="public-page landing-page lx lx4"><a class="skip-link" href="#main-content" data-skip-link>Skip to content</a><div class="lx-progress" aria-hidden="true"><span></span></div><div class="lx-grain" aria-hidden="true"></div>${publicHeader()}<main id="main-content" tabindex="-1">${landingV4Body(icon)}</main><footer class="public-footer lx-footer"><span class="lx-footer-brand">MarketMind AI</span><span>Marketing intelligence for what comes next.</span><span>© ${new Date().getFullYear()}</span>${legalLinks()}</footer></div>`;
 }
 
 function authPage(route) {
@@ -289,7 +280,7 @@ function authPage(route) {
   const isVerify = route === 'verify-email';
   const feedback = state.auth.feedback;
   const email = state.auth.pendingEmail || '';
-  const configNotice = state.auth.configured === false ? `<div class="config-notice" role="status">${icon('settings', 15)} <span>Authentication is not connected yet. Add the Firebase web configuration to the server environment to activate accounts.</span></div>` : '';
+  const configNotice = state.auth.configured === false ? `<div class="config-notice" role="status">${icon('settings', 15)} <span>Sign-in is temporarily unavailable. Please refresh the page or try again in a few minutes.</span></div>` : '';
   let content = '';
   if (isVerify) {
     // The mail app's browser may hold no session at all, so every state here
@@ -308,12 +299,14 @@ function authPage(route) {
     }
   } else if (isForgot) {
     content = `<div class="auth-form-card"><div class="eyebrow">ACCOUNT RECOVERY</div><h1>Reset your<br><em>password.</em></h1><p>Enter your email and we’ll send a secure reset link.</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="alert">${escapeHtml(feedback.message)}</div>` : ''}<form id="forgot-form" class="auth-form" novalidate><div class="field"><label for="auth-email">Email address</label><input id="auth-email" name="email" type="email" autocomplete="email" required value="${escapeHtml(email)}" placeholder="you@company.com"></div><button class="button button-primary button-wide" type="submit">Send reset link ${icon('arrow', 16)}</button></form><button class="text-button centered" type="button" data-route="sign-in">Back to sign in</button></div>`;
+  } else if (isReset && !emailActionParams().get('oobCode') && !state.auth.session) {
+    content = `<div class="auth-message-card"><div class="eyebrow">ACCOUNT RECOVERY</div><h1>This reset link<br><em>is not valid.</em></h1><p>Open the newest password reset email and use its link, or request a fresh one. Reset links expire and work only once.</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="status">${escapeHtml(feedback.message)}</div>` : ''}<button class="button button-primary button-wide" type="button" data-route="forgot-password">Request a new link ${icon('arrow', 16)}</button><p class="auth-switch"><button class="inline-link" type="button" data-route="sign-in">Back to sign in</button></p></div>`;
   } else if (isReset) {
     content = `<div class="auth-form-card"><div class="eyebrow">ACCOUNT RECOVERY</div><h1>Choose a new<br><em>password.</em></h1><p>Set a new password for your MarketMind account.</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="alert">${escapeHtml(feedback.message)}</div>` : ''}<form id="reset-form" class="auth-form" novalidate><div class="field"><label for="auth-password">New password</label><input id="auth-password" name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></div><div class="field"><label for="auth-password-confirm">Confirm password</label><input id="auth-password-confirm" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="Repeat your password"></div><button class="button button-primary button-wide" type="submit">Update password ${icon('arrow', 16)}</button></form></div>`;
   } else {
-    content = `<div class="auth-form-card"><div class="eyebrow">${isSignUp ? 'CREATE YOUR WORKSPACE' : 'SIGN IN'}</div><h1>${isSignUp ? 'Start with a<br><em>sharp question.</em>' : 'Return to your<br><em>direction.</em>'}</h1><p>${isSignUp ? 'Create your account and bring your team’s next decision into focus.' : 'Sign in to continue the intelligence path you started.'}</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="alert">${escapeHtml(feedback.message)}</div>` : ''}<form id="auth-form" class="auth-form" novalidate><div class="field"><label for="auth-email">Email address</label><input id="auth-email" name="email" type="email" autocomplete="email" required value="${escapeHtml(email)}" placeholder="you@company.com"></div><div class="field"><div class="field-label-row"><label for="auth-password">Password</label>${!isSignUp ? '<button class="inline-link" type="button" data-route="forgot-password">Forgot password?</button>' : ''}</div><input id="auth-password" name="password" type="password" autocomplete="${isSignUp ? 'new-password' : 'current-password'}" minlength="8" required placeholder="At least 8 characters"></div>${isSignUp ? '<div class="field"><label for="auth-password-confirm">Confirm password</label><input id="auth-password-confirm" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="Repeat your password"></div>' : ''}<button class="button button-primary button-wide" type="submit">${isSignUp ? 'Create account' : 'Sign in'} ${icon('arrow', 16)}</button></form><p class="auth-switch">${isSignUp ? 'Already have an account?' : 'New to MarketMind?'} <button class="inline-link" type="button" data-route="${isSignUp ? 'sign-in' : 'sign-up'}">${isSignUp ? 'Sign in' : 'Create an account'}</button></p>${isSignUp ? '<p class="auth-pilot-note">MarketMind is in an invite-only pilot. Creating an account does not include research or generation access yet. Access is added by hand in small waves as pilot seats open.</p>' : ''}</div>`;
+    content = `<div class="auth-form-card"><div class="eyebrow">${isSignUp ? 'CREATE YOUR WORKSPACE' : 'SIGN IN'}</div><h1>${isSignUp ? 'Start with a<br><em>sharp question.</em>' : 'Return to your<br><em>direction.</em>'}</h1><p>${isSignUp ? 'Create your account and bring your team’s next decision into focus.' : 'Sign in to continue the intelligence path you started.'}</p>${feedback ? `<div class="form-feedback ${feedback.type}" role="alert">${escapeHtml(feedback.message)}</div>` : ''}<form id="auth-form" class="auth-form" novalidate><div class="field"><label for="auth-email">Email address</label><input id="auth-email" name="email" type="email" autocomplete="email" required value="${escapeHtml(email)}" placeholder="you@company.com"></div><div class="field"><div class="field-label-row"><label for="auth-password">Password</label>${!isSignUp ? '<button class="inline-link" type="button" data-route="forgot-password">Forgot password?</button>' : ''}</div><input id="auth-password" name="password" type="password" autocomplete="${isSignUp ? 'new-password' : 'current-password'}" ${isSignUp ? 'minlength="8" ' : ''}required placeholder="${isSignUp ? 'At least 8 characters' : 'Your password'}"></div>${isSignUp ? '<div class="field"><label for="auth-password-confirm">Confirm password</label><input id="auth-password-confirm" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="Repeat your password"></div>' : ''}<button class="button button-primary button-wide" type="submit">${isSignUp ? 'Create account' : 'Sign in'} ${icon('arrow', 16)}</button></form><p class="auth-switch">${isSignUp ? 'Already have an account?' : 'New to MarketMind?'} <button class="inline-link" type="button" data-route="${isSignUp ? 'sign-in' : 'sign-up'}">${isSignUp ? 'Sign in' : 'Create an account'}</button></p>${isSignUp ? `${signUpAccessNote(getRuntimeAccess()) ? `<p class="auth-pilot-note">${escapeHtml(signUpAccessNote(getRuntimeAccess()))}</p>` : ''}<p class="auth-legal-note">By creating an account you agree to the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy Policy</a>.</p>` : ''}</div>`;
   }
-  return `<div class="public-page auth-page"><div class="auth-shell"><div class="auth-topbar"><a class="public-brand auth-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a>${themeToggleMarkup()}</div>${configNotice}<div class="auth-layout"><div class="auth-aside"><div class="eyebrow">${isVerify ? 'EMAIL VERIFICATION' : 'MARKETING INTELLIGENCE FOR WHAT COMES NEXT'}</div><h2>${isVerify ? 'Your workspace is<br><em>almost ready.</em>' : 'Keep the signal.<br><em>Lose the noise.</em>'}</h2><p>${isVerify ? 'A verified account keeps your strategy context and intelligence private to you.' : 'A focused workflow for teams who need to make a better next move, with evidence and uncertainty in the same frame.'}</p><div class="auth-aside-line"></div><span class="auth-aside-note">STRATEGY → MARKET → AUDIENCE → OPPORTUNITY → CAMPAIGN</span></div>${content}</div><footer class="public-footer auth-footer"><span>© ${new Date().getFullYear()} MarketMind AI</span><button class="inline-link" type="button" data-route="landing">Back to home</button></footer></div></div>`;
+  return `<div class="public-page auth-page"><div class="auth-shell"><div class="auth-topbar"><a class="public-brand auth-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a>${themeToggleMarkup()}</div>${configNotice}<main class="auth-layout" id="main-content"><div class="auth-aside"><div class="eyebrow">${isVerify ? 'EMAIL VERIFICATION' : 'MARKETING INTELLIGENCE FOR WHAT COMES NEXT'}</div><h2>${isVerify ? 'Your workspace is<br><em>almost ready.</em>' : 'Keep the signal.<br><em>Lose the noise.</em>'}</h2><p>${isVerify ? 'A verified account keeps your strategy context and intelligence private to you.' : 'A focused workflow for teams who need to make a better next move, with evidence and uncertainty in the same frame.'}</p><div class="auth-aside-line"></div><span class="auth-aside-note">STRATEGY → MARKET → AUDIENCE → OPPORTUNITY → CAMPAIGN</span></div>${content}</main><footer class="public-footer auth-footer"><span>© ${new Date().getFullYear()} MarketMind AI</span>${legalLinks()}<button class="inline-link" type="button" data-route="landing">Back to home</button></footer></div></div>`;
 }
 
 function deleteAccountModal() {
@@ -402,7 +395,31 @@ function sampleOverlay(onboarding) {
   return `<div class="feedback-overlay onboarding-overlay" data-onboarding-overlay><section class="feedback-dialog onboarding-dialog sample-dialog" role="dialog" aria-modal="true" aria-labelledby="onboarding-title"><button class="modal-close" type="button" aria-label="Leave example" data-onboarding-action="sample-leave">${icon('close', 17)}</button><div class="sample-banner">SAMPLE WORKSPACE · FIXED EXAMPLE DATA · NOT LIVE RESEARCH</div><h2 id="onboarding-title" class="sample-title">Stride - a running app</h2><div class="onboarding-chips sample-stages" aria-label="Example stages">${stageChips}</div>${body}${nav}</section></div>`;
 }
 
+// Landing motion is loaded on demand so auth pages and the workspace never
+// pay for it. Every render tears down the previous instance (listeners,
+// observers and the animation loop) before the DOM is replaced.
+let landingMotionTeardown = null;
+function teardownLandingMotion() {
+  if (landingMotionTeardown) { try { landingMotionTeardown(); } catch { /* already detached */ } }
+  landingMotionTeardown = null;
+}
+function mountLandingMotion(landing) {
+  landing.querySelectorAll('[data-scroll-to]').forEach((element) => element.addEventListener('click', (event) => {
+    const target = document.getElementById(element.dataset.scrollTo);
+    if (!target) return;
+    event.preventDefault();
+    document.body.classList.remove('public-nav-open');
+    target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  }));
+  import('./landing-motion.js').then(({ mountLanding }) => {
+    if (!landing.isConnected) return;
+    teardownLandingMotion();
+    landingMotionTeardown = mountLanding(landing);
+  }).catch(() => landing.classList.add('lx-static'));
+}
+
 function renderPublic() {
+  teardownLandingMotion();
   if (state.page === 'verify-email' && state.auth.status === 'signed-in-unverified') startVerificationWatcher();
   else stopVerificationWatcher();
   root.innerHTML = state.page === 'landing' ? landingPage() : authPage(state.page);
@@ -417,9 +434,32 @@ function attachThemeEvents() {
   updateThemeControls();
 }
 
-function setAuthFeedback(type, message) {
+// Stored research can come from older app versions, imports, or a tampered
+// local copy: only ever link out to http(s) URLs.
+function safeExternalUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '#';
+  } catch {
+    return '#';
+  }
+}
+
+function isPlausibleEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
+}
+
+// Error banners belong to the form that produced them. Success and info
+// notices (for example "Verification email sent") may carry to the next page.
+function clearStaleAuthFeedback(nextRoute) {
+  if (!state.auth.feedback) return;
+  if (state.auth.feedback.type === 'error' || nextRoute !== 'verify-email') state.auth.feedback = null;
+}
+
+function setAuthFeedback(type, message, focusField = '') {
   state.auth.feedback = { type, message };
   render();
+  if (focusField) document.querySelector(`#${focusField}`)?.focus();
 }
 
 let verificationWatcher = null;
@@ -523,7 +563,7 @@ async function loadCloudWorkspace() {
     state.cloud.repository = null;
     state.cloud.error = error;
     state.auth.status = 'signed-in';
-    state.auth.feedback = { type: 'error', message: 'Your account is signed in, but the workspace could not be loaded. Check the Firebase Firestore rules and try again.' };
+    state.auth.feedback = { type: 'error', message: 'Your account is signed in, but your workspace could not be loaded. Check your connection and try again in a moment.' };
     state.page = 'workspace';
     render();
   }
@@ -543,6 +583,7 @@ async function applyAuthState(session, user = session?.user || null) {
     const decision = decideAuthRoute(state.page, null);
     state.page = decision.route;
     state.auth.redirectTo = decision.redirectTo || state.auth.redirectTo || null;
+    if (state.page === 'sign-in' && state.auth.redirectTo) state.auth.feedback = { type: 'info', message: 'Sign in to open your workspace.' };
     if (window.location.hash !== `#${state.page}`) window.history.replaceState(null, '', `#${state.page}`);
     render();
     return;
@@ -606,31 +647,7 @@ function attachMigrationEvents() {
 function attachPublicEvents() {
   attachThemeEvents();
   const landing = document.querySelector('.landing-page');
-  if (landing && !landing.querySelector('.decision-map')) {
-    landing.querySelector('.landing-intro')?.insertAdjacentHTML('afterend', landingVisualMap());
-  }
-  // The visual map is the single landing-page walkthrough; remove the older
-  // card strip that preceded it so visitors do not see the journey twice.
-  landing?.querySelector('.workflow-section')?.remove();
-  if (landing && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    landing.classList.add('motion-ready');
-    const revealables = landing.querySelectorAll('.landing-intro, .decision-map, .workflow-card, .capabilities-section, .capability-card, .evidence-section, .landing-preview, .landing-cta');
-    if ('IntersectionObserver' in window) {
-      const observer = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          entry.target.classList.add('is-visible');
-          observer.unobserve(entry.target);
-        });
-      }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' });
-      revealables.forEach((element) => {
-        element.classList.add('motion-reveal');
-        observer.observe(element);
-      });
-    } else {
-      revealables.forEach((element) => element.classList.add('is-visible'));
-    }
-  }
+  if (landing) mountLandingMotion(landing);
   document.querySelectorAll('[data-route]').forEach((element) => element.addEventListener('click', (event) => {
     if (element.tagName === 'A') event.preventDefault();
     navigate(element.dataset.route);
@@ -648,9 +665,11 @@ function attachPublicEvents() {
     const email = String(data.get('email') || '').trim();
     const password = String(data.get('password') || '');
     const confirmPassword = String(data.get('confirmPassword') || '');
-    if (!email || !email.includes('@')) return setAuthFeedback('error', 'Enter a valid email address.');
-    if (password.length < 8) return setAuthFeedback('error', 'Use a password with at least 8 characters.');
-    if (state.page === 'sign-up' && password !== confirmPassword) return setAuthFeedback('error', 'Passwords do not match.');
+    state.auth.pendingEmail = email;
+    if (!isPlausibleEmail(email)) return setAuthFeedback('error', 'Enter a valid email address.', 'auth-email');
+    if (state.page === 'sign-up' && password.length < 8) return setAuthFeedback('error', 'Use a password with at least 8 characters.', 'auth-password');
+    if (state.page !== 'sign-up' && !password) return setAuthFeedback('error', 'Enter your password.', 'auth-password');
+    if (state.page === 'sign-up' && password !== confirmPassword) return setAuthFeedback('error', 'Passwords do not match.', 'auth-password-confirm');
     const submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
     state.auth.pendingEmail = email;
@@ -685,7 +704,8 @@ function attachPublicEvents() {
   document.querySelector('#forgot-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const email = String(new FormData(event.currentTarget).get('email') || '').trim();
-    if (!email || !email.includes('@')) return setAuthFeedback('error', 'Enter a valid email address.');
+    state.auth.pendingEmail = email;
+    if (!isPlausibleEmail(email)) return setAuthFeedback('error', 'Enter a valid email address.', 'auth-email');
     const submit = event.currentTarget.querySelector('[type="submit"]');
     submit.disabled = true;
     try {
@@ -702,8 +722,8 @@ function attachPublicEvents() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const password = String(data.get('password') || '');
-    if (password.length < 8) return setAuthFeedback('error', 'Use a password with at least 8 characters.');
-    if (password !== String(data.get('confirmPassword') || '')) return setAuthFeedback('error', 'Passwords do not match.');
+    if (password.length < 8) return setAuthFeedback('error', 'Use a password with at least 8 characters.', 'auth-password');
+    if (password !== String(data.get('confirmPassword') || '')) return setAuthFeedback('error', 'Passwords do not match.', 'auth-password-confirm');
     const submit = event.currentTarget.querySelector('[type="submit"]');
     submit.disabled = true;
     try {
@@ -740,7 +760,7 @@ function attachPublicEvents() {
 
 function renderShell(content) {
   const brandName = state.workspace.workspaceName || state.brand.name || 'Your workspace';
-  const workspaceSyncNotice = state.cloud.error ? `<div class="config-notice workspace-sync-notice" role="alert">${icon('alert', 15)}<span>Your account is signed in, but workspace sync is unavailable. Check the Firebase Firestore rules, then <button class="inline-link" type="button" data-action="retry-cloud">retry the connection</button>.</span></div>` : '';
+  const workspaceSyncNotice = state.cloud.error ? `<div class="config-notice workspace-sync-notice" role="alert">${icon('alert', 15)}<span>Your account is signed in, but workspace sync is unavailable right now. Changes stay on this device until you <button class="inline-link" type="button" data-action="retry-cloud">retry the connection</button>.</span></div>` : '';
   root.innerHTML = sanitizeProductCopy(`
     <div class="app-shell">
       <aside class="sidebar" id="sidebar">
@@ -756,10 +776,10 @@ function renderShell(content) {
             </summary>
             <div class="account-popover"><button type="button" data-route="history">${icon('grid', 15)} Strategy history</button><button type="button" data-route="workspace">${icon('settings', 15)} Workspace settings</button><button type="button" data-route="brand">${icon('message', 15)} Brand voice</button><button type="button" data-action="open-feedback">${icon('message', 15)} Send beta feedback</button><div class="account-popover-rule"></div><button type="button" data-auth-action="sign-out">${icon('arrow', 15)} Sign out</button></div>
           </details>
-        <div class="journey-intro"><div class="eyebrow">YOUR JOURNEY</div><p>Move from a question to a clearer next move.</p></div>
+        ${sidebarNav()}
         <div class="sidebar-bottom">
           <div class="sidebar-rule"></div>
-          <button class="sidebar-help" type="button" data-action="help">${icon('book', 16)} <span>Read the product guide</span></button>
+          <button class="sidebar-help" type="button" data-action="help">${icon('book', 16)} <span>Tour the example workspace</span></button>
           <div class="sidebar-footer"><span>MARKETMIND AI</span><span>v0.5</span></div>
         </div>
       </aside>
@@ -768,13 +788,31 @@ function renderShell(content) {
         <header class="topbar">
           <button class="mobile-menu" type="button" aria-label="Open navigation" data-action="open-menu">☰</button>
           <div class="breadcrumb"><span>${escapeHtml(brandName)}</span><span class="breadcrumb-separator">/</span><strong>${escapeHtml(pageLabel(state.page))}</strong></div>
-          <div class="topbar-actions">${themeToggleMarkup()}<button class="icon-button" type="button" aria-label="Open help" data-action="help">?</button><div class="topbar-divider"></div><button class="profile-avatar profile-avatar-button" type="button" data-route="workspace" aria-label="Open workspace settings">${escapeHtml(initials(state.brand.name || state.auth.user?.email))}</button></div>
+          <div class="topbar-actions">${themeToggleMarkup()}<button class="icon-button" type="button" aria-label="Help and feedback" title="Help and feedback" data-action="open-feedback">?</button><div class="topbar-divider"></div><button class="profile-avatar profile-avatar-button" type="button" data-route="workspace" aria-label="Open workspace settings">${escapeHtml(initials(state.brand.name || state.auth.user?.email))}</button></div>
         </header>
         <div class="page-wrap">${workspaceSyncNotice}${brandPinNotice()}${state.page === 'history' ? '' : progressionRail()}${content}</div>
       </main>
       <div id="toast-region" class="toast-region" aria-live="polite"></div>${deleteAccountModal()}${betaFeedbackModal()}${accessRequestModal()}${onboardingModal()}
     </div>`);
   attachGlobalEvents();
+}
+
+// Persistent sidebar navigation: the five stages with their live status,
+// plus the library pages. Locked stages explain why instead of hiding.
+function sidebarNav() {
+  const statuses = journeyState();
+  const link = (route, label, iconName, extra = '') => `<button class="side-link${state.page === route ? ' is-active' : ''}" type="button" data-route="${route}"${state.page === route ? ' aria-current="page"' : ''}>${icon(iconName, 15)}<span>${label}</span>${extra}</button>`;
+  const stages = JOURNEY_STAGES.map((stage, index) => {
+    const status = statuses[index] || {};
+    const active = state.page === stage.id;
+    const badge = status.needsReview ? `<em class="side-badge review" title="Needs review">${icon('clock', 11)}</em>` : status.complete ? `<em class="side-badge done" title="Complete">${icon('check', 11)}</em>` : status.unlocked ? '' : `<em class="side-badge locked" title="Locked">${icon('lock', 11)}</em>`;
+    return `<button class="side-link side-stage${active ? ' is-active' : ''}${status.unlocked ? '' : ' is-locked'}" type="button" data-route="${stage.id}" ${status.unlocked ? '' : 'disabled'}${active ? ' aria-current="page"' : ''}><span class="side-num">0${index + 1}</span><span>${stage.label}</span>${badge}</button>`;
+  }).join('');
+  return `<nav class="side-nav" aria-label="Workspace">
+    ${link('dashboard', 'Dashboard', 'grid')}
+    <div class="side-group"><div class="eyebrow">Your journey</div>${stages}</div>
+    <div class="side-group"><div class="eyebrow">Library</div>${link('history', 'Strategy history', 'clock')}${link('brand', 'Brand voice', 'message')}${link('workspace', 'Workspace settings', 'settings')}</div>
+  </nav>`;
 }
 
 function pageLabel(page) {
@@ -1052,7 +1090,14 @@ function researchEmptyPage() {
   return `<div class="research-empty page-entrance"><div class="research-empty-art">${icon('radar', 28)}<span></span><span></span><span></span></div><div class="eyebrow">MARKET INTELLIGENCE</div><h1>Start with a<br><em>strategy question.</em></h1><p>Research becomes useful when it has a real point of view. Create a strategy brief first, then MarketMind will search current signals around your brand, audience, category, and market.</p><button class="button button-primary" type="button" data-route="strategy">${icon('plus', 16)} Start a new strategy</button></div>`;
 }
 
+function researchNotRunPage(research) {
+  return `<div class="research-page page-entrance"><div class="page-header research-header"><div><div class="eyebrow">MARKET INTELLIGENCE · ${escapeHtml(capitalize(state.strategy.researchDepth || 'balanced'))} DEPTH</div><h1>Ready to research<br><em>this question.</em></h1><p>Your strategy brief is saved. Run market research to search current signals around it, or continue with a clearly labelled research-light audience model.</p></div><div class="research-header-actions"><button class="button button-secondary" type="button" data-route="strategy">Edit strategy</button><button class="button button-primary" type="button" data-action="refresh-research">${icon('radar', 16)} Run market research</button></div></div>${researchRunHistorySection(research)}${researchHistorySection()}</div>`;
+}
+
 function researchUnavailablePage(research) {
+  // Nothing has been attempted for this brief yet (for example the run was
+  // refused before it started): offer to run it instead of claiming an outage.
+  if (!(research.runs?.length) && !research.meta?.warnings?.length && !research.meta?.lastAttemptedAt) return researchNotRunPage(research);
   const warning = research.meta?.warnings?.[0] || 'Live research is unavailable.';
   return `<div class="research-page page-entrance"><div class="page-header research-header"><div><div class="eyebrow">MARKET INTELLIGENCE · ${escapeHtml(capitalize(state.strategy.researchDepth || 'balanced'))} DEPTH</div><h1>Here's what could<br><em>happen next.</em></h1><p>We have the strategy context. Live evidence is not available yet, so MarketMind will not invent market signals.</p></div><div class="research-header-actions"><button class="button button-secondary" type="button" data-route="strategy">Edit strategy</button><button class="button button-primary" type="button" data-route="audience">${icon('message', 16)} Understand audience</button></div></div><section class="research-unavailable"><div class="unavailable-icon">${icon('radar', 21)}</div><div><div class="eyebrow">LIVE RESEARCH UNAVAILABLE</div><h2>${escapeHtml(warning)}</h2><p>MarketMind could not connect to live market intelligence right now. You can still build a clearly labelled research-light audience model from the strategy context.</p><div class="unavailable-actions"><button class="text-button" type="button" data-route="workspace">Open workspace ${icon('arrow', 15)}</button><button class="text-button" type="button" data-route="audience">Proceed with limited context ${icon('arrow', 15)}</button></div></div></section>${researchRunHistorySection(research)}${researchHistorySection()}</div>`;
 }
@@ -1554,7 +1599,7 @@ function sourceModal(source, sources) {
   const actual = sources.find((item) => item.id === (source.id || source)) || source;
   const reasons = Array.isArray(actual.quality?.reasons) ? actual.quality.reasons : [];
   const reasonMarkup = reasons.length ? `<div class="source-trust-grid">${reasons.map((reason) => `<div class="source-trust-check"><span class="trust-check-dot trust-${escapeHtml(reason.level)}"></span><div><strong>${escapeHtml(reason.label)}</strong><span>${escapeHtml(capitalize(reason.level))}</span><p>${escapeHtml(reason.detail)}</p></div></div>`).join('')}</div>` : '';
-  return `<div class="modal-backdrop" data-action="close-source"><div class="source-modal" role="dialog" aria-modal="true" aria-labelledby="source-title"><button class="modal-close" type="button" data-action="close-source" aria-label="Close source details">${icon('close', 17)}</button><div class="eyebrow">SOURCE DETAIL · ${escapeHtml(actual.sourceType || 'unknown')}</div><h2 id="source-title">${escapeHtml(actual.title)}</h2><div class="source-modal-domain">${escapeHtml(actual.domain || 'Unknown publisher')} <span>·</span> ${escapeHtml(actual.quality?.confidence || 'low')} confidence</div><div class="modal-detail-grid"><div><span>Published</span><strong>${actual.publishedAt ? formatDateTime(actual.publishedAt) : 'Date not available'}</strong></div><div><span>Retrieved</span><strong>${actual.retrievedAt ? formatDateTime(actual.retrievedAt) : 'Unknown'}</strong></div><div><span>Research angle</span><strong>${escapeHtml(actual.query || 'Market signal')}</strong></div></div><div class="source-snippet"><div class="eyebrow">PROVIDER-SUPPLIED EXCERPT</div><p>${escapeHtml(actual.snippet || 'No excerpt was supplied for this source.')}</p></div>${reasonMarkup}<div class="source-boundary">${icon('lock', 13)} <span>This is a provider excerpt and a quality heuristic, not independent verification. Open the original source before treating it as final evidence.</span></div><a class="source-link" href="${escapeHtml(actual.url)}" target="_blank" rel="noreferrer">Open original source ${icon('external', 14)}</a></div></div>`;
+  return `<div class="modal-backdrop" data-action="close-source"><div class="source-modal" role="dialog" aria-modal="true" aria-labelledby="source-title"><button class="modal-close" type="button" data-action="close-source" aria-label="Close source details">${icon('close', 17)}</button><div class="eyebrow">SOURCE DETAIL · ${escapeHtml(actual.sourceType || 'unknown')}</div><h2 id="source-title">${escapeHtml(actual.title)}</h2><div class="source-modal-domain">${escapeHtml(actual.domain || 'Unknown publisher')} <span>·</span> ${escapeHtml(actual.quality?.confidence || 'low')} confidence</div><div class="modal-detail-grid"><div><span>Published</span><strong>${actual.publishedAt ? formatDateTime(actual.publishedAt) : 'Date not available'}</strong></div><div><span>Retrieved</span><strong>${actual.retrievedAt ? formatDateTime(actual.retrievedAt) : 'Unknown'}</strong></div><div><span>Research angle</span><strong>${escapeHtml(actual.query || 'Market signal')}</strong></div></div><div class="source-snippet"><div class="eyebrow">PROVIDER-SUPPLIED EXCERPT</div><p>${escapeHtml(actual.snippet || 'No excerpt was supplied for this source.')}</p></div>${reasonMarkup}<div class="source-boundary">${icon('lock', 13)} <span>This is a provider excerpt and a quality heuristic, not independent verification. Open the original source before treating it as final evidence.</span></div><a class="source-link" href="${escapeHtml(safeExternalUrl(actual.url))}" target="_blank" rel="noopener noreferrer">Open original source ${icon('external', 14)}</a></div></div>`;
 }
 
 function researchIntegrityNote(research) {
@@ -1650,7 +1695,7 @@ async function startResearch() {
   const requestController = beginRequest('research');
   try {
     const response = await authenticatedFetch('/api/research/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace }) }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start the research service.'));
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start the research service.');
     if (!response.body) throw new Error('The research stream is unavailable right now. Try again shortly.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -1683,6 +1728,12 @@ async function startResearch() {
     showToast(researchNeedsReview(result) ? 'Research needs review. Downstream analysis is paused.' : result.sources?.length ? 'Research completed. Review the evidence trail.' : result.meta?.warnings?.[0] || 'Live market research is temporarily unavailable. Try again shortly.', result.sources?.length && !researchNeedsReview(result) ? 'success' : 'info');
   } catch (error) {
     if (isAbortError(error) || !isCurrentRequest(requestController)) return;
+    if (error?.refused) {
+      state.researchRun = null;
+      render();
+      notifyStageError(error, 'Market research could not start.');
+      return;
+    }
     const failed = createEmptyResearch();
     failed.meta = { ...failed.meta, depth: state.strategy.researchDepth || 'balanced', warnings: ['Live market research is temporarily unavailable. Try again shortly.'], providerStatus: 'failed' };
     state.strategy.research = appendResearchRun(state.strategy.research, failed, { preservePrevious: Boolean(state.strategy.research?.sources?.length || state.strategy.research?.meta?.researchedAt) });
@@ -1721,6 +1772,16 @@ function collectAudienceScope() {
   };
 }
 
+// The server refused the run before any provider work started (signed out,
+// no access, daily limit, paused). Not a research failure: nothing is
+// recorded in the strategy's run history.
+async function refusedRequestError(response, fallback) {
+  const error = new Error(await responseErrorMessage(response, fallback));
+  error.refused = true;
+  error.status = response.status;
+  return error;
+}
+
 async function responseErrorMessage(response, fallback) {
   let serverMessage = '';
   try {
@@ -1755,7 +1816,7 @@ async function startAudienceAnalysis() {
     const base = buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace });
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, audienceScope: scope, research: researchForStream(currentResearch()) };
     const response = await authenticatedFetch('/api/audience/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start the audience analysis service.'));
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start the audience analysis service.');
     if (!response.body) throw new Error('The audience analysis stream is unavailable right now. Refresh the page and try again.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -1829,7 +1890,7 @@ async function startOpportunityAnalysis(lens = selectedOpportunityLens()) {
     const base = buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace });
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, research: currentResearch(), audience: state.strategy.audienceInsights, previousOpportunities, intelligenceStatus: { research: readiness.researchStatus, audience: readiness.audienceStatus } };
     const response = await authenticatedFetch('/api/opportunities/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context, lens, variation }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start Opportunity Radar.'));
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start Opportunity Radar.');
     if (!response.body) throw new Error('The Opportunity Radar stream is unavailable right now. Try again shortly.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -1895,7 +1956,7 @@ async function startCampaignStrategy(section = 'all') {
     const existing = currentCampaignStrategy();
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, research: currentResearch(), audience: state.strategy.audienceInsights, opportunity, campaignStrategy: existing };
     const response = await authenticatedFetch('/api/campaign/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context, existing, section }) });
-    if (!response.ok) throw new Error(await responseErrorMessage(response, 'MarketMind could not start Campaign Strategy Studio.'));
+    if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start Campaign Strategy Studio.');
     if (!response.body) throw new Error('The Campaign Strategy stream is unavailable right now. Try again shortly.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -2203,11 +2264,25 @@ function attachOnboardingEvents() {
   }));
 }
 
+// Keep the address bar on the page actually shown, so a refresh, a shared
+// link or the back button lands where the user is (e.g. after sign-in sends
+// a deep link back to the workspace).
+function syncHashToPage() {
+  const hash = window.location.hash.slice(1);
+  if (!state.page || hash === state.page) return;
+  if (['how-it-works', 'capabilities', 'evidence'].includes(hash)) return;
+  if (state.page === 'landing' && !hash) return;
+  if (/[?&=]/.test(hash)) return;
+  window.history.replaceState(null, '', `#${state.page}`);
+}
+
 function render() {
+  teardownLandingMotion();
   if (state.auth.status === 'loading') {
     root.innerHTML = loadingPage();
     return;
   }
+  syncHashToPage();
   if (!state.auth.session || !isVerifiedUser(state.auth.user)) {
     if (state.auth.status === 'signed-in-unverified') state.page = 'verify-email';
     if (!PUBLIC_ROUTES.has(state.page)) state.page = state.auth.session ? 'verify-email' : 'landing';
@@ -2249,9 +2324,10 @@ function navigate(page) {
       state[runKey] = null;
     }
   });
-  if (requested !== state.page && requested !== 'verify-email') state.auth.feedback = null;
+  if (requested !== state.page) clearStaleAuthFeedback(requested);
   if (isProtectedRoute(requested) && !state.auth.session) {
     state.auth.redirectTo = requested;
+    state.auth.feedback = { type: 'info', message: 'Sign in to open your workspace.' };
     state.page = 'sign-in';
     window.location.hash = 'sign-in';
     render();
@@ -2283,7 +2359,9 @@ function attachGlobalEvents() {
   document.querySelectorAll('[data-route]').forEach((element) => element.addEventListener('click', (event) => { if (element.tagName === 'A') event.preventDefault(); document.body.classList.remove('menu-open'); if (element.dataset.newStrategy === 'true') state.strategy = createDefaultStrategy(); navigate(element.dataset.route); }));
   document.querySelectorAll('[data-action="open-menu"]').forEach((element) => element.addEventListener('click', () => document.body.classList.add('menu-open')));
   document.querySelectorAll('[data-action="close-menu"]').forEach((element) => element.addEventListener('click', () => document.body.classList.remove('menu-open')));
-  document.querySelectorAll('[data-action="help"]').forEach((element) => element.addEventListener('click', () => showToast('The product guide will be available as the workspace expands.', 'info')));
+  // The guide is the finished example workspace walkthrough: it starts no
+  // research and spends nothing, and it never touches the user's own data.
+  document.querySelectorAll('[data-action="help"]').forEach((element) => element.addEventListener('click', () => { document.body.classList.remove('menu-open'); openOnboarding('sample'); }));
   document.querySelectorAll('[data-action="open-feedback"]').forEach((element) => element.addEventListener('click', () => {
     state.betaFeedback = { open: true, sending: false, error: null };
     document.body.classList.remove('menu-open');
@@ -2316,7 +2394,7 @@ function attachGlobalEvents() {
         body: JSON.stringify({ category: data.get('category'), message: data.get('message'), route: window.location.hash, clientTimestamp: new Date().toISOString() }),
       });
       if (!storage.isCurrent(account)) return;
-      if (!response.ok) throw new Error(await responseErrorMessage(response, 'Feedback could not be sent. Try again shortly.'));
+      if (!response.ok) throw await refusedRequestError(response, 'Feedback could not be sent. Try again shortly.');
       state.betaFeedback = { open: false, sending: false, error: null };
       render();
       showToast('Thanks — your beta feedback was sent.', 'success');
@@ -2332,11 +2410,17 @@ function attachGlobalEvents() {
     await loadCloudWorkspace();
   });
   document.querySelectorAll('[data-auth-action="sign-out"]').forEach((element) => element.addEventListener('click', async () => {
+    // An explicit sign-out ends on the public home page, not on Sign in with
+    // a "return to the workspace" redirect.
+    const previousPage = state.page;
+    state.page = 'landing';
+    state.auth.redirectTo = null;
     try {
       const { error } = await authService.signOut();
       if (error) throw error;
       await applyAuthState(null, null);
     } catch (error) {
+      state.page = previousPage;
       showToast(authErrorMessage(error), 'error');
     }
   }));
@@ -2619,7 +2703,7 @@ function notifyStageError(error, fallback) {
 function showToast(message, type = 'info') {
   const region = document.querySelector('#toast-region');
   if (!region) return;
-  const toast = document.createElement('div'); toast.className = `toast ${type}`; toast.innerHTML = `${type === 'success' ? icon('check', 15) : icon('alert', 15)}<span>${escapeHtml(message)}</span>`; region.append(toast); window.setTimeout(() => toast.remove(), 3200);
+  const toast = document.createElement('div'); toast.className = `toast ${type}`; toast.innerHTML = `${type === 'success' ? icon('check', 15) : icon('alert', 15)}<span>${escapeHtml(message)}</span>`; region.append(toast); window.setTimeout(() => toast.remove(), type === 'error' ? 7000 : 3200);
 }
 
 window.addEventListener('hashchange', () => {
@@ -2631,8 +2715,9 @@ window.addEventListener('hashchange', () => {
   if (state.auth.status === 'loading') return;
   if (isProtectedRoute(requested) && !state.auth.session) {
     state.auth.redirectTo = requested;
-    state.page = 'landing';
-    window.history.replaceState(null, '', '#landing');
+    state.auth.feedback = { type: 'info', message: 'Sign in to open your workspace.' };
+    state.page = 'sign-in';
+    window.history.replaceState(null, '', '#sign-in');
     render();
     return;
   }
@@ -2643,16 +2728,19 @@ window.addEventListener('hashchange', () => {
     render();
     return;
   }
-  if (requested !== state.page && requested !== 'verify-email') state.auth.feedback = null;
+  if (requested !== state.page) clearStaleAuthFeedback(requested);
   state.page = requested;
   render();
 });
 
 async function bootstrap() {
   if (isProtectedRoute(state.page)) {
+    // A deep link into the workspace: send signed-out visitors to sign in
+    // (not the marketing page) and come back here afterwards. A signed-in
+    // session restores the requested route in applyAuthState.
     state.auth.redirectTo = state.page;
-    state.page = 'landing';
-    window.history.replaceState(null, '', '#landing');
+    state.page = 'sign-in';
+    window.history.replaceState(null, '', '#sign-in');
   }
   render();
   const initial = await authService.init();

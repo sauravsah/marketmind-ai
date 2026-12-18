@@ -1,7 +1,7 @@
 const DEFAULT_WORKSPACE = {
   workspaceName: '', defaultMarket: '', defaultAudience: '', defaultPlatform: '', defaultObjective: '',
 };
-const KEYS = { brand: 'brand-profile', strategies: 'strategies', workspace: 'workspace-settings' };
+const KEYS = { brand: 'brand-profile', strategies: 'strategies', workspace: 'workspace-settings', onboarding: 'onboarding' };
 
 // Account namespacing is UI isolation, not encryption or protection against
 // someone with access to this browser profile. Never assign unowned old keys.
@@ -37,7 +37,9 @@ export function createAccountStorage(getLocalStorage = () => window.localStorage
     saveStrategy(value) {
       if (!value?.id) return false;
       const existing = this.getStrategies();
-      return write(KEYS.strategies, [value, ...existing.filter(item => item.id !== value.id)].slice(0, 12));
+      // Local copy is a backup of the cloud workspace; keep enough history
+      // for repeat campaign work (cloud storage remains the source of truth).
+      return write(KEYS.strategies, [value, ...existing.filter(item => item.id !== value.id)].slice(0, 50));
     },
     getWorkspace(fallback = DEFAULT_WORKSPACE) { return { ...fallback, ...DEFAULT_WORKSPACE, ...read(KEYS.workspace, {}) }; },
     saveWorkspace(value) { return write(KEYS.workspace, { ...DEFAULT_WORKSPACE, ...value }); },
@@ -46,6 +48,22 @@ export function createAccountStorage(getLocalStorage = () => window.localStorage
       const snapshot = this.getLocalSnapshot();
       return Boolean(snapshot.brand?.name || snapshot.brand?.description || snapshot.brand?.industry || snapshot.brand?.audience ||
         Object.values(snapshot.workspace).some(value => String(value || '').trim()) || snapshot.strategies.length);
+    },
+    getOnboarding() { return read(KEYS.onboarding, null); },
+    saveOnboarding(value) { return write(KEYS.onboarding, { version: 1, ...value }); },
+    // Removes every local key belonging to one account. Used only after the
+    // cloud account was deleted; returns how many keys were removed.
+    clearAccountData(userId) {
+      if (!userId) return 0;
+      const prefix = `marketmind.account.${encodeURIComponent(String(userId))}.`;
+      let removed = 0;
+      try {
+        const local = getLocalStorage();
+        for (const name of Object.keys(local)) {
+          if (name.startsWith(prefix)) { local.removeItem(name); removed += 1; }
+        }
+      } catch { /* local storage unavailable - cloud deletion already completed. */ }
+      return removed;
     },
     getMigrationMarker(userId) { return userId === accountId ? read('migration', null) : null; },
     setMigrationMarker(userId, value = { completedAt: new Date().toISOString() }) { return userId === accountId && write('migration', value); },

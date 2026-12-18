@@ -11,6 +11,7 @@
     "lint": "node scripts/check.mjs",
     "typecheck": "node scripts/check.mjs",
     "build": "node scripts/check.mjs && node scripts/build-worker.mjs",
-    "build:worker": "node scripts/build-worker.mjs"
+    "build:worker": "node scripts/build-worker.mjs",
+    "build:web": "node scripts/check.mjs && node scripts/build-worker.mjs --static-only"
   }
 }

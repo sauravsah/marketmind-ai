@@ -54,8 +54,14 @@ test('missing or empty allowlist fails closed', async () => {
   }
 });
 
-test('explicit public mode disables the gate without an allowlist', async () => {
+test('public mode without a durable usage store fails closed for strangers', async () => {
   const response = await call('anyone@example.com', { BETA_ACCESS_MODE: 'public' });
+  assert.equal(response.status, 503);
+  assert.equal(JSON.parse(await response.text()).code, 'quota-store-missing');
+});
+
+test('public mode with an explicit memory-quota opt-in opens the gate without an allowlist', async () => {
+  const response = await call('anyone@example.com', { BETA_ACCESS_MODE: 'public', PUBLIC_ALLOW_MEMORY_QUOTA: 'true' });
   assert.equal(response.status, 400);
 });
 
