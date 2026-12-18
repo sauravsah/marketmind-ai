@@ -17,7 +17,7 @@ function paletteAt(t) {
 
 const VERT = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
 const FRAG = `precision highp float;
-uniform vec2 uRes;uniform float uTime;uniform vec2 uMouse;uniform float uDark;
+uniform vec2 uRes;uniform float uTime;uniform vec2 uMouse;uniform float uDark;uniform float uDecals;uniform sampler2D uAtlas;
 vec3 pal(float t){
   vec3 c1=vec3(.776,.957,.196),c2=vec3(.125,.890,.761),c3=vec3(.482,.361,1.),c4=vec3(1.,.373,.635);
   t=fract(t)*4.;
@@ -51,26 +51,59 @@ void main(){
   vec3 gcol=pal(ang+uTime*.05);
   if(r>R+px){gl_FragColor=vec4(gcol*glow,glow);return;}
   float z=sqrt(max(R*R-r*r,0.));
-  vec3 n=normalize(vec3(p,z));
+  vec3 n0=normalize(vec3(p,z));
   float t=uTime;
-  n+=.075*vec3(sin(3.1*n.y+t*.9)+sin(5.3*n.z-t*.6),sin(2.7*n.x-t*.8)+sin(4.1*n.z+t*.5),sin(3.7*n.x+t*.7))*(.6+.4*sin(t*.3));
-  n=normalize(n);
-  n=rotY(uMouse.x*.9+sin(t*.17)*.25)*rotX(uMouse.y*.7)*n;
+  mat3 view=rotY(uMouse.x*.9+sin(t*.17)*.25)*rotX(uMouse.y*.7);
+  vec3 n=n0+.05*vec3(sin(3.1*n0.y+t*.9)+sin(5.3*n0.z-t*.6),sin(2.7*n0.x-t*.8)+sin(4.1*n0.z+t*.5),sin(3.7*n0.x+t*.7))*(.6+.4*sin(t*.3));
+  n=view*normalize(n);
   vec3 v=vec3(0.,0.,1.);
   vec3 rf=reflect(-v,n);
-  vec3 col=env(rf);
-  float fr=pow(1.-clamp(dot(n,rotY(uMouse.x*.9+sin(t*.17)*.25)*rotX(uMouse.y*.7)*v),0.,1.),2.6);
+  vec3 refl=env(rf);
+  float fr=pow(1.-clamp(n0.z,0.,1.),2.6);
   vec3 iri=pal(fr*.9+n.y*.25+t*.04);
-  col=mix(col,col*iri*1.7,.38);
+  vec3 col=mix(refl,refl*iri*1.7,.38);
+  // The surface: a rotating globe in object space.
+  vec3 o=rotX(.28+uMouse.y*.4)*rotY(-t*.22-uMouse.x*1.2)*n0;
+  float lon=atan(o.x,o.z); float lat=asin(clamp(o.y,-1.,1.));
+  float face=smoothstep(.0,.45,n0.z);
+  vec2 g=vec2(lon/6.2831853*16.,lat/3.14159265*9.);
+  vec2 gd=abs(fract(g)-.5);
+  float line=max(smoothstep(.47,.5,gd.x),smoothstep(.46,.5,gd.y));
+  col+=pal(lon/6.2831853+lat*.3+t*.03)*line*.32*face;
+  vec2 cell=floor(g);
+  float h=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
+  float node=smoothstep(.14,.02,length(fract(g)-.5))*step(.82,h)*(.6+.4*sin(t*2.+h*30.));
+  col+=pal(h+t*.05)*node*1.6*face;
+  // Six 3D icons sealed under the glass, curving with the sphere.
+  if(uDecals>.5){
+    for(int i=0;i<6;i++){
+      float fi=float(i);
+      float clon=fi*1.0471976+.5; float clat=(mod(fi,2.)<.5?.42:-.38);
+      vec3 c=vec3(cos(clat)*sin(clon),sin(clat),cos(clat)*cos(clon));
+      vec3 T=normalize(cross(vec3(0.,1.,0.),c)); vec3 B=cross(c,T);
+      float d=dot(o,c);
+      if(d>.9){
+        vec2 uv=vec2(dot(o,T),dot(o,B))/.43*.5+.5;
+        if(uv.x>.01&&uv.x<.99&&uv.y>.01&&uv.y<.99){
+          float cx=mod(fi,3.); float cy=floor(fi/3.);
+          vec4 dc=texture2D(uAtlas,vec2((cx+uv.x)/3.,(cy+1.-uv.y)/2.));
+          float da=dc.a*face;
+          vec3 lit=dc.rgb/max(dc.a,.001)*(.75+.45*max(dot(n,normalize(vec3(-.4,.6,.7))),0.));
+          col=mix(col,lit,da*.9);
+        }
+      }
+    }
+  }
   col+=iri*fr*.75;
+  col+=refl*smoothstep(1.3,2.2,dot(refl,vec3(.333)))*.5;
   col=col/(1.+col*.18);
   float edge=smoothstep(R+px,R-px,r);
-  float a=edge;
   col=mix(gcol*glow,col,edge);
-  gl_FragColor=vec4(col*max(a,glow),max(a,glow));
+  float al=max(edge,glow);
+  gl_FragColor=vec4(col*al,al);
 }`;
 
-function createOrb(canvas, { still }) {
+function createOrb(canvas, { still, decals = [] }) {
   const gl = canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: true });
   if (!gl) return null;
   const compile = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; };
@@ -84,6 +117,35 @@ function createOrb(canvas, { still }) {
   const loc = gl.getAttribLocation(program, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const u = { res: gl.getUniformLocation(program, 'uRes'), time: gl.getUniformLocation(program, 'uTime'), mouse: gl.getUniformLocation(program, 'uMouse'), dark: gl.getUniformLocation(program, 'uDark') };
   gl.clearColor(0, 0, 0, 0);
+  // Icon atlas (3 x 2 cells) for the surface decals; drawn once all load.
+  u.decals = gl.getUniformLocation(program, 'uDecals');
+  let decalsReady = 0;
+  const texture = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
+  gl.uniform1i(gl.getUniformLocation(program, 'uAtlas'), 0);
+  if (decals.length === 6) {
+    Promise.all(decals.map((src) => new Promise((resolve, reject) => { const img = new Image(); img.decoding = 'async'; img.onload = () => resolve(img); img.onerror = reject; img.src = src; }))).then((images) => {
+      if (gl.isContextLost()) return;
+      const cell = 256; const atlas = document.createElement('canvas');
+      atlas.width = cell * 3; atlas.height = cell * 2;
+      const ctx = atlas.getContext('2d');
+      images.forEach((img, i) => {
+        const scale = Math.min((cell * 0.86) / img.width, (cell * 0.86) / img.height);
+        const w = img.width * scale; const h = img.height * scale;
+        ctx.drawImage(img, (i % 3) * cell + (cell - w) / 2, Math.floor(i / 3) * cell + (cell - h) / 2, w, h);
+      });
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      decalsReady = 1;
+      if (!running) draw(performance.now());
+    }).catch(() => {});
+  }
   let raf = 0; let running = false; const start = performance.now();
   let mx = 0; let my = 0; let tx = 0; let ty = 0; let dark = isDark() ? 1 : 0;
   const resize = () => {
@@ -100,6 +162,7 @@ function createOrb(canvas, { still }) {
     gl.uniform1f(u.time, still ? 6 : (now - start) / 1000);
     gl.uniform2f(u.mouse, mx, my);
     gl.uniform1f(u.dark, dark);
+    gl.uniform1f(u.decals, decalsReady);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
   const loop = (now) => { if (!running) return; draw(now); raf = requestAnimationFrame(loop); };
@@ -237,7 +300,8 @@ export function mountV4(root, { reduced, finePointer, tier }) {
   const still = reduced || tier === 'low';
   const orbCanvas = root.querySelector('[data-v4-orb]');
   const orbWrap = root.querySelector('.v4-orb-wrap');
-  const orb = orbCanvas ? createOrb(orbCanvas, { still }) : null;
+  const decalSources = [...root.querySelectorAll('.v4-sat')].map((img) => img.getAttribute('src'));
+  const orb = orbCanvas ? createOrb(orbCanvas, { still, decals: decalSources }) : null;
   const dotsCanvas = root.querySelector('[data-v4-dots]');
   const dots = dotsCanvas && stage && orbWrap ? createDots(dotsCanvas, stage, orbWrap, { still, tier }) : null;
   const orbitEl = root.querySelector('[data-v4-orbit]');
@@ -306,7 +370,7 @@ export function mountV4(root, { reduced, finePointer, tier }) {
 
   // Closing orb: a second live orb that only runs while the CTA is on screen.
   const orb2Canvas = root.querySelector('[data-v4-orb2]');
-  const orb2 = orb2Canvas ? createOrb(orb2Canvas, { still }) : null;
+  const orb2 = orb2Canvas ? createOrb(orb2Canvas, { still, decals: decalSources }) : null;
   if (orb2) {
     cleanups.push(() => orb2.destroy());
     const io = new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !document.hidden) orb2.start(); else orb2.stop(); }, { threshold: 0 });
