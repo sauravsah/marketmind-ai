@@ -23,8 +23,7 @@ import { storage } from './storage.js';
 import { collectStrategyBrief } from './strategy-brief.js';
 import { authService, authErrorMessage, authenticatedFetch, describeEmailActionError, emailActionParams, getRuntimeAccess } from './auth.js';
 import { signUpAccessNote } from './client/access-copy.js';
-import { howItWorksMarkup } from './landing-scenes.js';
-import { capabilitiesMarkup, evidenceMarkup, heroConsoleMarkup } from './landing-visuals.js';
+import { landingV4Body } from './landing-v4.js';
 import { createWorkspaceRepository, summarizeMigration } from './repository.js';
 import { decideAuthRoute, isProtectedRoute, isVerifiedUser, routeFromHash as mapHashRoute, PUBLIC_ROUTES } from './auth-routes.js';
 import {
@@ -270,20 +269,8 @@ function publicHeader() {
   return `<header class="public-header lx-header" data-lx-header><a class="public-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a><nav class="public-nav" aria-label="Public navigation">${links}</nav><div class="public-actions"><div class="public-theme-toggle">${themeToggleMarkup()}</div><button class="button button-ghost" type="button" data-route="sign-in">Sign in</button><button class="button button-primary" type="button" data-route="sign-up" data-magnetic>Get started ${icon('arrow', 15)}</button></div><button class="public-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="public-mobile-nav" data-action="toggle-public-nav"><span></span><span></span><span></span></button><div class="public-nav-panel" id="public-mobile-nav" aria-label="Mobile navigation">${links}<button class="button button-ghost" type="button" data-route="sign-in">Sign in</button></div></header>`;
 }
 
-const LANDING_TICKER = ['Strategy brief', 'Sourced signals', 'Freshness', 'Contradictions', 'Audience claims', 'Observed', 'Inferred', 'Hypothesis', 'Unknown', 'Opportunity radar', 'Brand fit', 'Timing', 'Campaign direction'];
-
 function landingPage() {
-  const headline = ['Know', 'what’s', 'changing.'];
-  const accent = ['Decide', 'what’s', 'next.'];
-  const word = (text, i) => `<span class="lx-word" style="--i:${i}"><span>${text}</span></span>`;
-  return `<div class="public-page landing-page lx lx3"><a class="skip-link" href="#main-content" data-skip-link>Skip to content</a><div class="lx-progress" aria-hidden="true"><span></span></div><div class="lx-glow" aria-hidden="true"></div><div class="lx-grain" aria-hidden="true"></div>${publicHeader()}<main id="main-content" tabindex="-1">
-<section class="lx-hero lx-hero3" data-lx-hero><div class="lx-hero-bg" aria-hidden="true"><div class="lx-aurora a1"></div><div class="lx-aurora a2"></div><div class="lx-aurora a3"></div><div class="lx-horizon"></div><div class="lx-floor"></div><canvas class="lx-canvas" data-lx-canvas></canvas><div class="lx-noise"></div></div><div class="lx-hero-inner"><div class="lx-hero-copy"><div class="lx-pill"><span class="status-pulse"></span>Marketing intelligence</div><h1 class="lx-title"><span class="lx-line">${headline.map(word).join(' ')}</span> <span class="lx-line lx-grad">${accent.map((w, i) => word(w, i + headline.length)).join(' ')}</span></h1><p class="lx-hero-sub">From a sharp question to an evidence-aware direction.</p><div class="lx-hero-actions"><button class="button button-primary button-large" type="button" data-route="sign-up" data-magnetic>Start free ${icon('arrow', 17)}</button><button class="button button-glass button-large" type="button" data-scroll-to="how-it-works">See it run</button></div></div>${heroConsoleMarkup()}</div></section>
-<div class="lx-ticker" aria-hidden="true"><div class="lx-ticker-row" data-ticker>${[...LANDING_TICKER, ...LANDING_TICKER].map((item, i) => `<span class="t${i % 4}">${item}</span>`).join('')}</div></div>
-${howItWorksMarkup()}
-${capabilitiesMarkup()}
-${evidenceMarkup()}
-<section class="lx-cta" aria-labelledby="lx-cta-title"><div class="lx-cta-orb" aria-hidden="true"></div><div class="lx-cta-rings" aria-hidden="true"><i></i><i></i><i></i></div><div class="lx-cta-inner" data-reveal><h2 id="lx-cta-title">Bring the question.<br><span class="lx-grad">Leave with direction.</span></h2><button class="button button-primary button-large" type="button" data-route="sign-up" data-magnetic>Create your workspace ${icon('arrow', 17)}</button></div></section>
-</main><footer class="public-footer lx-footer"><span class="lx-footer-brand">MarketMind AI</span><span>Marketing intelligence for what comes next.</span><span>© ${new Date().getFullYear()}</span>${legalLinks()}</footer></div>`;
+  return `<div class="public-page landing-page lx lx4"><a class="skip-link" href="#main-content" data-skip-link>Skip to content</a><div class="lx-progress" aria-hidden="true"><span></span></div><div class="lx-grain" aria-hidden="true"></div>${publicHeader()}<main id="main-content" tabindex="-1">${landingV4Body(icon)}</main><footer class="public-footer lx-footer"><span class="lx-footer-brand">MarketMind AI</span><span>Marketing intelligence for what comes next.</span><span>© ${new Date().getFullYear()}</span>${legalLinks()}</footer></div>`;
 }
 
 function authPage(route) {

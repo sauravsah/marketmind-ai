@@ -8,7 +8,7 @@ import { SAMPLE_OPPORTUNITIES, SAMPLE_SIGNALS } from './onboarding.js';
 const esc = (value = '') => String(value).replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[c]);
 
 // A smooth wave path for the signal-stream chart (deterministic, no data).
-function wave(width, height, seed, amp) {
+export function wave(width, height, seed, amp) {
   const points = [];
   for (let i = 0; i <= 12; i += 1) {
     const x = (i / 12) * width;
@@ -24,7 +24,7 @@ function wave(width, height, seed, amp) {
   return d;
 }
 
-function streamChart(id, width = 520, height = 170) {
+export function streamChart(id, width = 520, height = 170) {
   const line = wave(width, height, 1.2, height * 0.16);
   const line2 = wave(width, height, 2.6, height * 0.1);
   return `<svg class="lx-stream-chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
@@ -39,7 +39,7 @@ function streamChart(id, width = 520, height = 170) {
   </svg>`;
 }
 
-function radar(className = '') {
+export function radar(className = '') {
   return `<div class="lx-mini-radar ${className}" aria-hidden="true"><span class="r1"></span><span class="r2"></span><span class="r3"></span><span class="sweep"></span><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>`;
 }
 

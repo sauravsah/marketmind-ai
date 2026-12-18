@@ -1,0 +1,262 @@
+// Landing v4 motion: the WebGL iridescent orb, the dot-matrix halo and the
+// stage tabs that play the example workspace. Everything pauses off-screen,
+// and reduced motion gets a still frame with working tabs.
+import { V4_TABS, v4TableMarkup } from './landing-v4.js';
+
+const clamp = (v, min = 0, max = 1) => Math.min(max, Math.max(min, v));
+const isDark = () => document.documentElement.dataset.theme !== 'light';
+
+// Vibrant palette: lime, aqua, iris, pink.
+const PALETTE = [[198, 244, 50], [32, 227, 194], [123, 92, 255], [255, 95, 162]];
+function paletteAt(t) {
+  const x = (((t % 1) + 1) % 1) * PALETTE.length;
+  const i = Math.floor(x); const f = x - i; const s = f * f * (3 - 2 * f);
+  const a = PALETTE[i]; const b = PALETTE[(i + 1) % PALETTE.length];
+  return [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s, a[2] + (b[2] - a[2]) * s];
+}
+
+const VERT = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+const FRAG = `precision highp float;
+uniform vec2 uRes;uniform float uTime;uniform vec2 uMouse;uniform float uDark;
+vec3 pal(float t){
+  vec3 c1=vec3(.776,.957,.196),c2=vec3(.125,.890,.761),c3=vec3(.482,.361,1.),c4=vec3(1.,.373,.635);
+  t=fract(t)*4.;
+  if(t<1.)return mix(c1,c2,smoothstep(0.,1.,t));
+  if(t<2.)return mix(c2,c3,smoothstep(0.,1.,t-1.));
+  if(t<3.)return mix(c3,c4,smoothstep(0.,1.,t-2.));
+  return mix(c4,c1,smoothstep(0.,1.,t-3.));
+}
+vec3 env(vec3 d){
+  float a=atan(d.z,d.x)/6.2831853+uTime*.035;
+  float h=d.y+.22*sin(a*12.566+uTime*.6)*(.6+.4*d.z)+.1*sin(d.x*5.+uTime*.4);
+  vec3 top=mix(vec3(1.,1.,1.02),vec3(.10,.10,.18),uDark);
+  vec3 low=mix(vec3(.90,.89,.96),vec3(.02,.02,.05),uDark);
+  vec3 col=mix(low,top,smoothstep(-.3,.9,h));
+  col=mix(col,pal(a+h*.5)*1.15,exp(-pow((h-.05)*2.6,2.))*.95);
+  col=mix(col,pal(a+.45-h*.3),exp(-pow((h+.5)*3.2,2.))*.8);
+  float strip=smoothstep(.45,.6,d.y)*smoothstep(.92,.75,d.y)*smoothstep(.55,.2,abs(d.x+.2));
+  col+=vec3(1.)*strip*1.3;
+  col+=vec3(1.)*smoothstep(.975,.998,dot(d,normalize(vec3(-.6,.55,.6))))*1.2;
+  return col;
+}
+mat3 rotY(float a){float c=cos(a),s=sin(a);return mat3(c,0.,s,0.,1.,0.,-s,0.,c);}
+mat3 rotX(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,-s,0.,s,c);}
+void main(){
+  vec2 p=(gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y);
+  float R=.74;
+  float r=length(p);
+  float px=2./min(uRes.x,uRes.y);
+  float ang=atan(p.y,p.x)/6.2831853;
+  float glow=exp(-max(r-R,0.)*5.5)*.55*smoothstep(R-px,R+px*2.,r);
+  vec3 gcol=pal(ang+uTime*.05);
+  if(r>R+px){gl_FragColor=vec4(gcol*glow,glow);return;}
+  float z=sqrt(max(R*R-r*r,0.));
+  vec3 n=normalize(vec3(p,z));
+  float t=uTime;
+  n+=.075*vec3(sin(3.1*n.y+t*.9)+sin(5.3*n.z-t*.6),sin(2.7*n.x-t*.8)+sin(4.1*n.z+t*.5),sin(3.7*n.x+t*.7))*(.6+.4*sin(t*.3));
+  n=normalize(n);
+  n=rotY(uMouse.x*.9+sin(t*.17)*.25)*rotX(uMouse.y*.7)*n;
+  vec3 v=vec3(0.,0.,1.);
+  vec3 rf=reflect(-v,n);
+  vec3 col=env(rf);
+  float fr=pow(1.-clamp(dot(n,rotY(uMouse.x*.9+sin(t*.17)*.25)*rotX(uMouse.y*.7)*v),0.,1.),2.6);
+  vec3 iri=pal(fr*.9+n.y*.25+t*.04);
+  col=mix(col,col*iri*1.7,.38);
+  col+=iri*fr*.75;
+  col=col/(1.+col*.18);
+  float edge=smoothstep(R+px,R-px,r);
+  float a=edge;
+  col=mix(gcol*glow,col,edge);
+  gl_FragColor=vec4(col*max(a,glow),max(a,glow));
+}`;
+
+function createOrb(canvas, { still }) {
+  const gl = canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: true });
+  if (!gl) return null;
+  const compile = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; };
+  const vs = compile(gl.VERTEX_SHADER, VERT); const fs = compile(gl.FRAGMENT_SHADER, FRAG);
+  if (!vs || !fs) return null;
+  const program = gl.createProgram(); gl.attachShader(program, vs); gl.attachShader(program, fs); gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+  gl.useProgram(program);
+  const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(program, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const u = { res: gl.getUniformLocation(program, 'uRes'), time: gl.getUniformLocation(program, 'uTime'), mouse: gl.getUniformLocation(program, 'uMouse'), dark: gl.getUniformLocation(program, 'uDark') };
+  gl.clearColor(0, 0, 0, 0);
+  let raf = 0; let running = false; const start = performance.now();
+  let mx = 0; let my = 0; let tx = 0; let ty = 0; let dark = isDark() ? 1 : 0;
+  const resize = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = canvas.clientWidth; const h = canvas.clientHeight;
+    canvas.width = Math.max(1, Math.round(w * dpr)); canvas.height = Math.max(1, Math.round(h * dpr));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  };
+  const draw = (now) => {
+    mx += (tx - mx) * 0.06; my += (ty - my) * 0.06;
+    const target = isDark() ? 1 : 0; dark += (target - dark) * 0.15;
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform2f(u.res, canvas.width, canvas.height);
+    gl.uniform1f(u.time, still ? 6 : (now - start) / 1000);
+    gl.uniform2f(u.mouse, mx, my);
+    gl.uniform1f(u.dark, dark);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+  const loop = (now) => { if (!running) return; draw(now); raf = requestAnimationFrame(loop); };
+  const ro = new ResizeObserver(() => { resize(); if (!running) draw(performance.now()); });
+  ro.observe(canvas);
+  resize(); draw(performance.now());
+  canvas.classList.add('is-on');
+  return {
+    start() { if (running || still) return; running = true; raf = requestAnimationFrame(loop); },
+    stop() { running = false; cancelAnimationFrame(raf); },
+    pointer(x, y) { tx = x; ty = y; if (still) draw(performance.now()); },
+    redraw() { draw(performance.now()); },
+    destroy() { running = false; cancelAnimationFrame(raf); ro.disconnect(); gl.getExtension('WEBGL_lose_context')?.loseContext(); },
+  };
+}
+
+// Dot-matrix halo: a grid of dots that swell into two rotating arcs around
+// the orb and into a soft spotlight under the cursor.
+function createDots(canvas, stage, orbWrap, { still, tier }) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  let w = 0; let h = 0; let dpr = 1; let gap = 14; let cx = 0; let cy = 0; let ring = 200;
+  let mouseX = -9999; let mouseY = -9999; let raf = 0; let running = false; const start = performance.now();
+  const BUCKETS = 28;
+  const resize = () => {
+    const rect = stage.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, tier === 'low' ? 1 : 2);
+    w = rect.width; h = rect.height;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
+    gap = w < 640 ? 11 : 15;
+    const o = orbWrap.getBoundingClientRect();
+    cx = o.left - rect.left + o.width / 2; cy = o.top - rect.top + o.height / 2;
+    ring = o.width * 0.62;
+  };
+  const draw = (now) => {
+    const t = still ? 4 : (now - start) / 1000;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const paths = Array.from({ length: BUCKETS }, () => new Path2D());
+    const maxR = gap * 0.46;
+    const dark = isDark();
+    for (let y = gap / 2; y < h; y += gap) {
+      for (let x = gap / 2; x < w; x += gap) {
+        const dx = x - cx; const dy = y - cy;
+        const d = Math.hypot(dx, dy);
+        const a = Math.atan2(dy, dx);
+        const r1 = Math.exp(-(((d - ring) / (ring * 0.2)) ** 2)) * Math.max(0, Math.sin(a * 2 + t * 0.5));
+        const r2 = Math.exp(-(((d - ring * 1.45) / (ring * 0.16)) ** 2)) * Math.max(0, Math.sin(-a * 3 + t * 0.35 + 1.4)) * 0.9;
+        const md = Math.hypot(x - mouseX, y - mouseY);
+        const spot = Math.exp(-((md / 110) ** 2)) * 0.9;
+        let k = r1 + r2;
+        // Keep the headline clear: fade the rings above the orb in the centre column.
+        if (dy < -ring * 0.35 && Math.abs(dx) < ring * 1.6) k *= clamp(1 - (-dy - ring * 0.35) / (ring * 0.35));
+        k = Math.min(1, k + spot);
+        if (k < 0.08) continue;
+        const r = maxR * (0.25 + 0.75 * k);
+        const bucket = Math.floor(((((a / (Math.PI * 2)) + t * 0.02 + d / (ring * 6)) % 1 + 1) % 1) * BUCKETS);
+        paths[bucket].moveTo(x + r, y);
+        paths[bucket].arc(x, y, r, 0, Math.PI * 2);
+      }
+    }
+    ctx.globalAlpha = dark ? 0.95 : 0.9;
+    paths.forEach((path, i) => {
+      const [r, g, b] = paletteAt(i / BUCKETS);
+      ctx.fillStyle = `rgb(${r | 0}, ${g | 0}, ${b | 0})`;
+      ctx.fill(path);
+    });
+  };
+  const loop = (now) => { if (!running) return; draw(now); raf = requestAnimationFrame(loop); };
+  const ro = new ResizeObserver(() => { resize(); draw(performance.now()); });
+  ro.observe(stage);
+  resize(); draw(performance.now());
+  return {
+    start() { if (running || still) return; running = true; raf = requestAnimationFrame(loop); },
+    stop() { running = false; cancelAnimationFrame(raf); },
+    pointer(clientX, clientY) {
+      const rect = stage.getBoundingClientRect();
+      mouseX = clientX - rect.left; mouseY = clientY - rect.top;
+      if (still) draw(performance.now());
+    },
+    leave() { mouseX = -9999; mouseY = -9999; },
+    redraw() { draw(performance.now()); },
+    destroy() { running = false; cancelAnimationFrame(raf); ro.disconnect(); },
+  };
+}
+
+export function mountV4(root, { reduced, finePointer, tier }) {
+  const cleanups = [];
+  const on = (target, type, handler, options) => { target.addEventListener(type, handler, options); cleanups.push(() => target.removeEventListener(type, handler, options)); };
+  const stage = root.querySelector('[data-v4-stage]');
+  const still = reduced || tier === 'low';
+  const orbCanvas = root.querySelector('[data-v4-orb]');
+  const orbWrap = root.querySelector('.v4-orb-wrap');
+  const orb = orbCanvas ? createOrb(orbCanvas, { still }) : null;
+  const dotsCanvas = root.querySelector('[data-v4-dots]');
+  const dots = dotsCanvas && stage && orbWrap ? createDots(dotsCanvas, stage, orbWrap, { still, tier }) : null;
+  cleanups.push(() => orb?.destroy(), () => dots?.destroy());
+
+  // Run the canvases only while the stage is on screen and the tab is visible.
+  let visible = true;
+  const sync = () => { if (visible && !document.hidden) { orb?.start(); dots?.start(); } else { orb?.stop(); dots?.stop(); } };
+  if (stage) {
+    const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); }, { threshold: 0 });
+    io.observe(stage); cleanups.push(() => io.disconnect());
+  }
+  on(document, 'visibilitychange', sync);
+  const themeObserver = new MutationObserver(() => { orb?.redraw(); dots?.redraw(); });
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  cleanups.push(() => themeObserver.disconnect());
+
+  if (finePointer && stage) {
+    on(window, 'pointermove', (event) => {
+      orb?.pointer((event.clientX / window.innerWidth) - 0.5, (event.clientY / window.innerHeight) - 0.5);
+      dots?.pointer(event.clientX, event.clientY);
+    }, { passive: true });
+    on(stage, 'pointerleave', () => dots?.leave());
+  }
+
+  // Stage tabs: auto-play while the window is on screen, click to pick.
+  const tabs = [...root.querySelectorAll('[data-v4-tab]')];
+  const wrap = root.querySelector('[data-v4-table-wrap]');
+  const agent = root.querySelector('[data-v4-agent]');
+  const next = root.querySelector('[data-v4-next]');
+  const crumb = root.querySelector('[data-v4-crumb]');
+  const num = root.querySelector('[data-v4-stage-num]');
+  const windowEl = root.querySelector('.v4-window');
+  let current = 0; let timer = 0; let paused = false; let windowVisible = false;
+  const DURATION = 4200;
+  const select = (index, { user = false } = {}) => {
+    current = index;
+    tabs.forEach((tab, i) => { tab.classList.toggle('is-active', i === index); tab.classList.toggle('is-done', i < index); tab.setAttribute('aria-selected', String(i === index)); });
+    if (wrap) wrap.innerHTML = v4TableMarkup(index);
+    if (agent) agent.textContent = V4_TABS[index].agent;
+    if (next) next.textContent = V4_TABS[index].next;
+    if (crumb) crumb.textContent = V4_TABS[index].name;
+    if (num) num.textContent = String(index + 1);
+    if (user) paused = true;
+    schedule();
+  };
+  const schedule = () => {
+    clearTimeout(timer);
+    root.style.setProperty('--v4-tab-ms', `${DURATION}ms`);
+    if (reduced || paused || !windowVisible) { root.classList.add('v4-tabs-paused'); return; }
+    root.classList.remove('v4-tabs-paused');
+    tabs.forEach((tab) => { tab.classList.remove('is-timing'); });
+    void tabs[current]?.offsetWidth;
+    tabs[current]?.classList.add('is-timing');
+    timer = setTimeout(() => select((current + 1) % tabs.length), DURATION);
+  };
+  tabs.forEach((tab, i) => on(tab, 'click', () => select(i, { user: true })));
+  if (windowEl) {
+    const io = new IntersectionObserver(([entry]) => { windowVisible = entry.isIntersecting; schedule(); }, { threshold: 0.2 });
+    io.observe(windowEl); cleanups.push(() => io.disconnect());
+  }
+  cleanups.push(() => clearTimeout(timer));
+  schedule();
+
+  return () => cleanups.forEach((fn) => fn());
+}
