@@ -3,7 +3,7 @@
 // visual feature rows. Every product-like value comes from the fixed Stride
 // example workspace (js/onboarding.js) and is labelled as example data.
 import { SAMPLE_BRIEF, SAMPLE_CAMPAIGN, SAMPLE_CLAIMS, SAMPLE_OPPORTUNITIES, SAMPLE_SIGNALS } from './onboarding.js';
-import { evidenceMarkup, radar, streamChart } from './landing-visuals.js';
+import { radar, streamChart } from './landing-visuals.js';
 
 const esc = (value = '') => String(value).replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[c]);
 
@@ -88,8 +88,9 @@ function heroMarkup(icon) {
         <div class="v4-bubble">${esc(SAMPLE_BRIEF.question)}</div>
         <div class="v4-thought"><span class="v4-spin"></span>Working through stage <b data-v4-stage-num>1</b> of 5</div>
         <p class="v4-agent-line" data-v4-agent>${esc(V4_TABS[0].agent)}</p>
-        <div class="v4-next"><span class="v4-next-icon"></span><div><strong data-v4-next>${esc(V4_TABS[0].next)}</strong><small>Next step</small></div></div>
-        <div class="v4-ask"><span>Ask a follow-up</span><i>↑</i></div>
+        <button type="button" class="v4-next" data-v4-next-btn><span class="v4-next-icon"></span><span><strong data-v4-next>${esc(V4_TABS[0].next)}</strong><small>Next step</small></span><em aria-hidden="true">→</em></button>
+        <div class="v4-reply" data-v4-reply hidden></div>
+        <form class="v4-ask" data-v4-ask><label class="sr-only" for="v4-ask-input">Ask a follow-up</label><input id="v4-ask-input" type="text" maxlength="120" placeholder="Ask a follow-up" autocomplete="off"><button type="submit" aria-label="Send">↑</button></form>
       </aside>
     </div>
   </div>
@@ -143,10 +144,32 @@ function featuresMarkup() {
   return `<section class="v4-features" id="capabilities" aria-labelledby="v4-feat-title"><h2 class="v4-h2" id="v4-feat-title" data-reveal>One question in.<br><span class="v4-grad">Five moves out.</span></h2>${rows.map(featureRow).join('')}</section>`;
 }
 
+
+const EVIDENCE = [
+  { key: 'observed', name: 'Observed', meaning: 'Directly supported by a source.', claim: SAMPLE_SIGNALS[0].name, source: 'event-calendar data' },
+  { key: 'inferred', name: 'Inferred', meaning: 'A reasoned reading of the evidence.', claim: SAMPLE_SIGNALS[2].name, source: 'industry report' },
+  { key: 'hypothesis', name: 'Hypothesis', meaning: 'Plausible, worth testing first.', claim: SAMPLE_CLAIMS[1].name, source: 'audience claim' },
+  { key: 'unknown', name: 'Unknown', meaning: 'An honest gap, flagged not filled.', claim: 'Whether first-jobbers would pay for coached 5K plans', source: 'open question' },
+];
+
+function evidenceV4Markup() {
+  return `<section class="v4-evidence" id="evidence" aria-labelledby="v4-ev-title">
+    <div class="v4-ev-head" data-reveal><span class="v4-pill">The MarketMind promise</span><h2 class="v4-h2" id="v4-ev-title">Confidence <span class="v4-grad">with edges.</span></h2><p>Every claim carries its label. Sources stay next to it.</p></div>
+    <div class="v4-ev-grid">${EVIDENCE.map((item, i) => `<article class="v4-ev-card v4-ev-${item.key}" data-reveal data-tilt style="--i:${i}">
+      <div class="v4-ev-orb" aria-hidden="true"><div class="v4-ev-fallback"></div><canvas class="v4-orb v4-ev-canvas" data-v4-ev-orb="${item.key}"></canvas></div>
+      <h3><i></i>${item.name}</h3>
+      <p class="v4-ev-meaning">${item.meaning}</p>
+      <blockquote>“${esc(item.claim)}”</blockquote>
+      <span class="v4-ev-source">Example · ${item.source}</span>
+    </article>`).join('')}</div>
+    <div class="v4-ev-scale" data-reveal aria-hidden="true"><span>Most certain</span><i></i><span>Least certain</span></div>
+  </section>`;
+}
+
 function ctaMarkup(icon) {
   return `<section class="v4-cta" aria-labelledby="v4-cta-title"><div class="v4-cta-stage" data-reveal><div class="v4-cta-orb-wrap" aria-hidden="true"><div class="v4-cta-orb"></div><canvas class="v4-orb v4-cta-canvas" data-v4-orb2></canvas></div><h2 id="v4-cta-title">Bring the question.<br><span class="v4-grad">Leave with direction.</span></h2><button class="button v4-btn-dark" type="button" data-route="sign-up" data-magnetic>Create your workspace ${icon('arrow', 16)}</button></div></section>`;
 }
 
 export function landingV4Body(icon) {
-  return `<div class="lx-glow" aria-hidden="true"></div>${heroMarkup(icon)}${sourcesMarkup()}${manifestoMarkup()}${featuresMarkup()}${evidenceMarkup()}${ctaMarkup(icon)}`;
+  return `<div class="lx-glow" aria-hidden="true"></div>${heroMarkup(icon)}${sourcesMarkup()}${manifestoMarkup()}${featuresMarkup()}${evidenceV4Markup()}${ctaMarkup(icon)}`;
 }

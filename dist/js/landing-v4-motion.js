@@ -17,7 +17,7 @@ function paletteAt(t) {
 
 const VERT = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
 const FRAG = `precision highp float;
-uniform vec2 uRes;uniform float uTime;uniform vec2 uMouse;uniform float uDark;uniform float uDecals;uniform sampler2D uAtlas;
+uniform vec2 uRes;uniform float uTime;uniform vec2 uMouse;uniform float uDark;uniform float uDecals;uniform sampler2D uAtlas;uniform vec3 uTint;uniform float uMono;
 vec3 pal(float t){
   vec3 c1=vec3(.776,.957,.196),c2=vec3(.125,.890,.761),c3=vec3(.482,.361,1.),c4=vec3(1.,.373,.635);
   t=fract(t)*4.;
@@ -26,14 +26,19 @@ vec3 pal(float t){
   if(t<3.)return mix(c3,c4,smoothstep(0.,1.,t-2.));
   return mix(c4,c1,smoothstep(0.,1.,t-3.));
 }
+vec3 palT(float t){
+  if(uMono<.5)return pal(t);
+  float k=.5+.5*sin(t*6.2831853);
+  return mix(uTint*.55,mix(uTint,vec3(1.),.45),k);
+}
 vec3 env(vec3 d){
   float a=atan(d.z,d.x)/6.2831853+uTime*.035;
   float h=d.y+.22*sin(a*12.566+uTime*.6)*(.6+.4*d.z)+.1*sin(d.x*5.+uTime*.4);
   vec3 top=mix(vec3(1.,1.,1.02),vec3(.10,.10,.18),uDark);
   vec3 low=mix(vec3(.90,.89,.96),vec3(.02,.02,.05),uDark);
   vec3 col=mix(low,top,smoothstep(-.3,.9,h));
-  col=mix(col,pal(a+h*.5)*1.15,exp(-pow((h-.05)*2.6,2.))*.95);
-  col=mix(col,pal(a+.45-h*.3),exp(-pow((h+.5)*3.2,2.))*.8);
+  col=mix(col,palT(a+h*.5)*1.15,exp(-pow((h-.05)*2.6,2.))*.95);
+  col=mix(col,palT(a+.45-h*.3),exp(-pow((h+.5)*3.2,2.))*.8);
   float strip=smoothstep(.45,.6,d.y)*smoothstep(.92,.75,d.y)*smoothstep(.55,.2,abs(d.x+.2));
   col+=vec3(1.)*strip*1.3;
   col+=vec3(1.)*smoothstep(.975,.998,dot(d,normalize(vec3(-.6,.55,.6))))*1.2;
@@ -48,7 +53,7 @@ void main(){
   float px=2./min(uRes.x,uRes.y);
   float ang=atan(p.y,p.x)/6.2831853;
   float glow=exp(-max(r-R,0.)*5.5)*.55*smoothstep(R-px,R+px*2.,r)*(1.-smoothstep(.8,.99,r));
-  vec3 gcol=pal(ang+uTime*.05);
+  vec3 gcol=palT(ang+uTime*.05);
   if(r>R+px){gl_FragColor=vec4(gcol*glow,glow);return;}
   float z=sqrt(max(R*R-r*r,0.));
   vec3 n0=normalize(vec3(p,z));
@@ -60,7 +65,7 @@ void main(){
   vec3 rf=reflect(-v,n);
   vec3 refl=env(rf);
   float fr=pow(1.-clamp(n0.z,0.,1.),2.6);
-  vec3 iri=pal(fr*.9+n.y*.25+t*.04);
+  vec3 iri=palT(fr*.9+n.y*.25+t*.04);
   vec3 col=mix(refl,refl*iri*1.7,.38);
   // The surface: a rotating globe in object space.
   vec3 o=rotX(.28+uMouse.y*.4)*rotY(-t*.22-uMouse.x*1.2)*n0;
@@ -69,11 +74,11 @@ void main(){
   vec2 g=vec2(lon/6.2831853*16.,lat/3.14159265*9.);
   vec2 gd=abs(fract(g)-.5);
   float line=max(smoothstep(.47,.5,gd.x),smoothstep(.46,.5,gd.y));
-  col+=pal(lon/6.2831853+lat*.3+t*.03)*line*.32*face;
+  col+=palT(lon/6.2831853+lat*.3+t*.03)*line*.32*face;
   vec2 cell=floor(g);
   float h=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
   float node=smoothstep(.14,.02,length(fract(g)-.5))*step(.82,h)*(.6+.4*sin(t*2.+h*30.));
-  col+=pal(h+t*.05)*node*1.6*face;
+  col+=palT(h+t*.05)*node*1.6*face;
   // Six 3D icons sealed under the glass, curving with the sphere.
   if(uDecals>.5){
     for(int i=0;i<6;i++){
@@ -103,7 +108,7 @@ void main(){
   gl_FragColor=vec4(col*al,al);
 }`;
 
-function createOrb(canvas, { still, decals = [] }) {
+function createOrb(canvas, { still, decals = [], tint = null }) {
   const gl = canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: true });
   if (!gl) return null;
   const compile = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; };
@@ -119,6 +124,8 @@ function createOrb(canvas, { still, decals = [] }) {
   gl.clearColor(0, 0, 0, 0);
   // Icon atlas (3 x 2 cells) for the surface decals; drawn once all load.
   u.decals = gl.getUniformLocation(program, 'uDecals');
+  gl.uniform3fv(gl.getUniformLocation(program, 'uTint'), tint || [1, 1, 1]);
+  gl.uniform1f(gl.getUniformLocation(program, 'uMono'), tint ? 1 : 0);
   let decalsReady = 0;
   const texture = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -146,7 +153,7 @@ function createOrb(canvas, { still, decals = [] }) {
       if (!running) draw(performance.now());
     }).catch(() => {});
   }
-  let raf = 0; let running = false; const start = performance.now();
+  let raf = 0; let running = false; const start = performance.now() - (tint ? Math.random() * 40000 : 0);
   let mx = 0; let my = 0; let tx = 0; let ty = 0; let dark = isDark() ? 1 : 0;
   const resize = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -213,11 +220,11 @@ function createDots(canvas, stage, orbWrap, { still, tier }) {
         const r1 = Math.exp(-(((d - ring) / (ring * 0.2)) ** 2)) * Math.max(0, Math.sin(a * 2 + t * 0.5));
         const r2 = Math.exp(-(((d - ring * 1.45) / (ring * 0.16)) ** 2)) * Math.max(0, Math.sin(-a * 3 + t * 0.35 + 1.4)) * 0.9;
         const md = Math.hypot(x - mouseX, y - mouseY);
-        const spot = Math.exp(-((md / 110) ** 2)) * 0.9;
+        const spot = Math.exp(-((md / 150) ** 2));
         let k = r1 + r2;
         // Keep the headline clear: fade the rings above the orb in the centre column.
         if (dy < -ring * 0.35 && Math.abs(dx) < ring * 1.6) k *= clamp(1 - (-dy - ring * 0.35) / (ring * 0.35));
-        k = Math.min(1, k + spot);
+        k = Math.min(1, k * (1 + spot * 1.4));
         if (k < 0.08) continue;
         const r = maxR * (0.25 + 0.75 * k);
         const bucket = Math.floor(((((a / (Math.PI * 2)) + t * 0.02 + d / (ring * 6)) % 1 + 1) % 1) * BUCKETS);
@@ -361,6 +368,25 @@ export function mountV4(root, { reduced, finePointer, tier }) {
     timer = setTimeout(() => select((current + 1) % tabs.length), DURATION);
   };
   tabs.forEach((tab, i) => on(tab, 'click', () => select(i, { user: true })));
+  const nextBtn = root.querySelector('[data-v4-next-btn]');
+  if (nextBtn) on(nextBtn, 'click', () => select((current + 1) % tabs.length, { user: true }));
+  const ask = root.querySelector('[data-v4-ask]');
+  const reply = root.querySelector('[data-v4-reply]');
+  if (ask && reply) on(ask, 'submit', (event) => {
+    event.preventDefault();
+    const input = ask.querySelector('input');
+    const text = input.value.trim();
+    if (!text) { input.focus(); return; }
+    paused = true; schedule();
+    reply.hidden = false;
+    reply.innerHTML = '';
+    const q = document.createElement('div'); q.className = 'v4-bubble v4-bubble-sm'; q.textContent = text;
+    const a = document.createElement('p'); a.className = 'v4-reply-text';
+    a.textContent = 'This window plays a fixed example. Create a free workspace and I’ll research that for your own brand, with sources.';
+    const cta = document.createElement('button'); cta.type = 'button'; cta.className = 'button v4-btn-dark v4-reply-cta'; cta.dataset.route = 'sign-up'; cta.textContent = 'Start free →';
+    reply.append(q, a, cta);
+    input.value = '';
+  });
   if (windowEl) {
     const io = new IntersectionObserver(([entry]) => { windowVisible = entry.isIntersecting; schedule(); }, { threshold: 0.2 });
     io.observe(windowEl); cleanups.push(() => io.disconnect());
@@ -377,6 +403,17 @@ export function mountV4(root, { reduced, finePointer, tier }) {
     io.observe(orb2Canvas); cleanups.push(() => io.disconnect());
     if (finePointer) on(window, 'pointermove', (event) => orb2.pointer((event.clientX / window.innerWidth) - 0.5, (event.clientY / window.innerHeight) - 0.5), { passive: true });
   }
+
+  // Evidence orbs: one live glass orb per label, tinted, running only on screen.
+  const TINTS = { observed: [0.78, 0.96, 0.2], inferred: [0.48, 0.36, 1], hypothesis: [1, 0.66, 0.24], unknown: [0.55, 0.58, 0.68] };
+  root.querySelectorAll('[data-v4-ev-orb]').forEach((canvas) => {
+    const evOrb = createOrb(canvas, { still, tint: TINTS[canvas.dataset.v4EvOrb] });
+    if (!evOrb) return;
+    cleanups.push(() => evOrb.destroy());
+    const io = new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !document.hidden) evOrb.start(); else evOrb.stop(); }, { threshold: 0 });
+    io.observe(canvas); cleanups.push(() => io.disconnect());
+    if (finePointer) on(window, 'pointermove', (event) => evOrb.pointer((event.clientX / window.innerWidth) - 0.5, (event.clientY / window.innerHeight) - 0.5), { passive: true });
+  });
 
   // Scroll choreography: the headline lifts away, the orb sinks and shrinks,
   // the product window tilts up into place, the manifesto glow grows.

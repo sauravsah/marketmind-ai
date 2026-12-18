@@ -33,7 +33,7 @@ button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
 .app-shell { min-height: 100vh; display: flex; background: var(--bg); }
 .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 20; width: var(--sidebar-width); display: flex; flex-direction: column; padding: 31px 20px 20px; border-right: 1px solid var(--border-soft); background: var(--bg-deep); }
 .brand-lockup { display: flex; align-items: center; gap: 11px; padding: 0 10px; }
-.brand-mark { width: 27px; height: 27px; position: relative; display: flex; align-items: flex-end; gap: 2px; padding: 2px 3px; border: 1px solid #3d404b; border-radius: 14px; background: #181a1f; }
+.brand-mark { width: 27px; height: 27px; position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 2px; padding: 0 0 4px; border: 1px solid #444; border-radius: 8px; background: #1c1c1b; }
 .brand-mark span { display: block; width: 4px; border-radius: 1px; background: var(--accent); transform: skew(-15deg); }
 .brand-mark span:nth-child(1) { height: 8px; opacity: .45; }.brand-mark span:nth-child(2) { height: 14px; opacity: .72; }.brand-mark span:nth-child(3) { height: 20px; }
 .brand-name { color: var(--text-primary); font-family: var(--display); font-size: 15px; font-weight: 600; letter-spacing: -.03em; }
@@ -541,8 +541,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   width: 32px;
   height: 32px;
   border-color: rgba(184, 214, 122, .36);
-  border-radius: 16px;
-  background: rgba(20, 23, 33, .9);
+  border-radius: 10px;
+  background: rgba(22, 31, 27, .9);
 }
 
 .public-brand strong {
@@ -1398,7 +1398,7 @@ html { color-scheme: dark; }
 :root[data-theme="light"] .topbar { background: rgba(247, 250, 245, .9); border-color: #d7dbe7; }
 :root[data-theme="light"] .breadcrumb strong { color: #3c435a; }
 :root[data-theme="light"] .breadcrumb-separator { color: #a2a6b6; }
-:root[data-theme="light"] .brand-mark { background: #f8fbf6; border-color: #c0c5d8; }
+:root[data-theme="light"] .brand-mark { background: #f8fbf6; border-color: #c7d7c1; }
 :root[data-theme="light"] .brand-name,
 :root[data-theme="light"] .brand-caption,
 :root[data-theme="light"] .sidebar-footer,
