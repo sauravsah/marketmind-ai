@@ -1,3 +1,4 @@
+import { safeSourceUrl } from '../safe-source-url.js';
 import { selectResearchEvidence, validateResearchEvidence } from '../research-evidence.js';
 import { synthesizeResearch } from './ai.js';
 import { applyResearchConsistency } from './claim-consistency.js';
@@ -81,20 +82,7 @@ export function buildResearchQueries(context, depth = 'balanced') {
   return queries.map((item) => ({ ...item, market: input.market, maxResults: DEPTH_LIMITS[safeDepth].maxResultsPerQuery }));
 }
 
-export function normalizeUrl(value) {
-  try {
-    const url = new URL(value);
-    if (!['http:', 'https:'].includes(url.protocol)) return '';
-    url.hash = '';
-    url.hostname = url.hostname.toLowerCase();
-    for (const key of [...url.searchParams.keys()]) {
-      if (/^(utm_|gclid|fbclid|ref|source)/i.test(key)) url.searchParams.delete(key);
-    }
-    return url.toString().replace(/\/$/, '');
-  } catch {
-    return '';
-  }
-}
+export function normalizeUrl(value) { return safeSourceUrl(value).replace(/\/$/, ''); }
 
 function domainFromUrl(value) {
   try { return new URL(value).hostname.replace(/^www\./, ''); } catch { return ''; }
@@ -237,8 +225,8 @@ export function validateResearchOutput(candidate, sources, evidenceContract) {
   const output = createEmptyResearch();
   output.researchSummary = clean(candidate?.researchSummary);
   for (const key of keys) output[key] = cleanGroupedItems(candidate?.[key], sourcesById);
-  output.emergingThemes = cleanGroupedItems(candidate?.emergingThemes, sourcesById).map((item) => ({ title: item.title, summary: item.summary, confidence: item.confidence, sourceIds: item.sourceIds }));
-  output.contradictions = cleanGroupedItems(candidate?.contradictions, sourcesById).map((item) => ({ title: item.title, summary: item.summary, confidence: item.confidence, sourceIds: item.sourceIds }));
+  output.emergingThemes = cleanGroupedItems(candidate?.emergingThemes, sourcesById).map((item) => ({ title: item.title, summary: item.summary, confidence: item.confidence, sourceIds: item.sourceIds, ...(item.evidence ? { evidence: item.evidence } : {}) }));
+  output.contradictions = cleanGroupedItems(candidate?.contradictions, sourcesById).map((item) => ({ title: item.title, summary: item.summary, confidence: item.confidence, sourceIds: item.sourceIds, ...(item.evidence ? { evidence: item.evidence } : {}) }));
   output.sources = sources;
   if (validated) output.evidenceAudit = validated.evidenceAudit;
   return output;
@@ -293,7 +281,7 @@ export async function researchMarket(context, configs = {}, options = {}) {
   onStage({ id: 'synthesizing', label: 'Synthesizing findings', sources: sources.length });
   const callStats = {};
   const initialEvidence = selectResearchEvidence(sources);
-  const synthesis = initialEvidence.packet.length ? await synthesizeResearch(context, sources, configs.ai, { ...options, callStats }) : { candidate: {}, evidenceContract: initialEvidence, status: 'not-attempted' };
+  const synthesis = initialEvidence.packet.length ? await synthesizeResearch(context, sources, configs.ai, { ...options, timeoutMs: options.modelTimeoutMs ?? options.timeoutMs, callStats }) : { candidate: {}, evidenceContract: initialEvidence, status: 'not-attempted' };
   if (!synthesis.candidate) {
     const failed = sourceOnlyOutput(sources, depth, queries.length, 'verified', synthesis.status, [synthesis.warning].filter(Boolean), searchResult.failures);
     failed.meta.failureReason = synthesis.reason || 'unknown';
@@ -305,6 +293,7 @@ export async function researchMarket(context, configs = {}, options = {}) {
   const output = validateResearchOutput(synthesis.candidate, sources, synthesis.evidenceContract);
   const usedSourceIds = new Set(allSignals(output).flatMap((signal) => signal.sourceIds));
   output.meta = { ...output.meta, researchedAt: new Date().toISOString(), depth, queryCount: queries.length, sourcesReviewed: sources.length, sourcesUsed: usedSourceIds.size, providerStatus: 'verified', aiStatus: synthesis.status, providerCalls: callStats, searchCalls, warnings: [], failures: searchResult.failures };
+  if (synthesis.scope === 'market-signals-only') output.meta.synthesisScope = synthesis.scope;
   applyResearchConsistency(output, sources, options.now instanceof Date ? options.now : new Date(), { market: context?.strategy?.market });
   output.sources = sources;
   onStage({ id: 'complete', label: output.evidenceAudit ? 'Evidence excerpts prepared' : 'Research ready', signals: allSignals(output).length });
@@ -342,7 +331,7 @@ async function requestJson(url, init, fetchImpl, timeoutMs) {
       if (response.status === 429) throw new Error('Search provider rate limit reached.');
       throw new Error(`Search provider returned HTTP ${response.status}.`);
     }
-    return response.json();
+    return await response.json();
   } catch (error) {
     if (error?.name === 'AbortError') throw new Error('Search provider timed out.');
     throw error;

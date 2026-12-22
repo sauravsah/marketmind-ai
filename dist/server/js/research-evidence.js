@@ -1,3 +1,4 @@
+import { numericClaimsHaveQuotedContext } from './numeric-claim-evidence.js';
 import { PACKET_BUDGET, rankSources } from './prompts/budget.js';
 
 // Extractive provenance contract, not semantic support verification. Raw sources
@@ -61,6 +62,7 @@ export function validateResearchEvidence(candidate, contract) {
       if (!refs.length || evidence.length !== refs.length) { reject('missing-or-nonpacket-exact-span'); continue; }
       if (key === 'audienceSignals' && evidence.some(ref => byId.get(ref.sourceId).role !== 'reported-behavior-context')) { reject('not-reported-behavior-evidence'); continue; }
       if (!normalizeEvidenceText(item.summary) || REDACTION.test(item.summary)) { reject('missing-or-redacted-summary'); continue; }
+      if (!numericClaimsHaveQuotedContext(item, evidence)) { reject('unsupported-numeric-context'); continue; }
       // Keep the model's draft wording and exact provenance separately. Neither
       // exact quotation nor source-role heuristics establish claim support.
       accepted[key].push({ ...item, sourceIds: [...new Set(evidence.map(ref => ref.sourceId))], evidence, confidence: 'low', freshness: 'unknown' });

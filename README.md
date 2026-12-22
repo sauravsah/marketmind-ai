@@ -74,10 +74,10 @@ Every provider-spending stream route (`/api/research|audience|opportunities|camp
 | Env | Effect |
 | --- | --- |
 | `BETA_ACCESS_MODE=invite-only` (default) | Only `BETA_ALLOWED_EMAILS` may generate. Empty or missing list denies everyone (fails closed). |
-| `BETA_ACCESS_MODE=public` | Any verified account may generate, capped per UTC day by `PUBLIC_DAILY_USER_LIMIT` (default 12) and `PUBLIC_DAILY_GLOBAL_LIMIT` (default 150). Allowlisted emails are never capped. |
+| `BETA_ACCESS_MODE=public` | Any verified account may generate, capped per UTC day by `PUBLIC_DAILY_USER_LIMIT` (default 12) and `PUBLIC_DAILY_GLOBAL_LIMIT` (default 150). Allowlisted emails are capped when public access is enabled. |
 | `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` + `KV_REST_API_TOKEN`) | Durable counter for the public caps. **Required for public mode**: without it, a store outage, or a cap of 0, public generation returns 503 for non-allowlisted accounts. |
 | `GENERATION_DISABLED=true` | Kill switch: pauses all generation, including allowlisted accounts. |
-| `PUBLIC_ALLOW_MEMORY_QUOTA=true` | Local single-process development only. Never on Vercel. |
+| `PUBLIC_GENERATION_ENABLED=true` | Explicit release approval for public generation. Default off; also requires positive caps, durable quota, and configured OpenAI-compatible AI and Serper search. |
 
 A run is counted only after its request body carries a strategy context, right before provider work starts. Each stage run (research, audience, radar, each campaign generation) counts as one. Refusals return `{ error, code }` with `403` (not allowlisted), `429` + `Retry-After` (daily limit), or `503` (paused or public mode not ready). The per-instance burst limiter (10 per minute, 50 per day per account) still applies to everyone. `GET /api/public-runtime-config` exposes only `{ mode, generationEnabled, dailyLimit }` so the sign-up page can describe the current access honestly.
 
@@ -117,3 +117,5 @@ Then verify the preview flow with an allowlisted Firebase test account: signup, 
 2. Set `PUBLIC_DAILY_USER_LIMIT` and `PUBLIC_DAILY_GLOBAL_LIMIT` to what you are willing to spend per day, and set a hard monthly budget on the AI and search provider accounts.
 3. Set `BETA_ACCESS_MODE=public` in Production and redeploy. Keep your own email in `BETA_ALLOWED_EMAILS` so you are never capped.
 4. If spend spikes, set `GENERATION_DISABLED=true` and redeploy.
+
+Git-backed Vercel previews intentionally disable provider generation. They do not inherit public activation, provider keys, or allowlisted testers as authorization to spend. Sign-in, feedback and saved work remain available.

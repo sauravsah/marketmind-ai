@@ -19,6 +19,8 @@
 
 import { decideBetaAccess, parseAllowedEmails, normalizeEmail } from '../functions/access.mjs';
 
+import {getInternalProviderConfig} from './config.mjs';
+
 export const DEFAULT_PUBLIC_DAILY_USER_LIMIT = 12;
 export const DEFAULT_PUBLIC_DAILY_GLOBAL_LIMIT = 150;
 const COUNTER_TTL_SECONDS = 60 * 60 * 48;
@@ -50,13 +52,34 @@ export function publicLimits(env = {}) {
   };
 }
 
+// Public provider access is a separate, explicitly approved release decision.
+// The unpaid native Gemini pilot does not grant permission to accept public inputs.
+function publicProvidersApproved(env) {
+  if (!truthy(env?.PUBLIC_GENERATION_ENABLED)) return false;
+  const {ai,search}=getInternalProviderConfig(env);
+  if (!ai.apiKey || !ai.model || !search.apiKey || search.provider.toLowerCase()!=='serper' ||
+      ai.provider.toLowerCase()!=='openai-compatible') return false;
+  if (!ai.endpoint) return true; // the adapter's fixed OpenAI default endpoint
+  try {
+    const url = new URL(ai.endpoint);
+    return url.href==='https://api.openai.com/v1/chat/completions';
+  } catch { return false; }
+}
+
+// PR deployments are non-spending. Do not inherit an invite-only owner
+// bypass, a public activation flag, or a provider configuration into preview.
+function isDeploymentPreview(env) {
+  return envValue(env, 'VERCEL_ENV')==='preview' || envValue(env, 'VERCEL_TARGET_ENV')==='preview';
+}
+
 // Browser-safe summary for the public runtime config. No emails, no store
 // details, no counts.
 export function publicAccessSummary(env = {}) {
   const mode = accessMode(env);
   return {
     mode,
-    generationEnabled: !truthy(env?.GENERATION_DISABLED),
+    generationEnabled: !isDeploymentPreview(env) && !truthy(env?.GENERATION_DISABLED) &&
+      (mode!=='public'||(publicProvidersApproved(env)&&!!redisCredentials(env)&&publicLimits(env).perUser>0&&publicLimits(env).global>0)),
     ...(mode === 'public' ? { dailyLimit: publicLimits(env).perUser } : {}),
   };
 }
@@ -149,14 +172,19 @@ const MESSAGES = {
 // Returns { allowed: true, metered: boolean } or
 // { allowed: false, status, code, message }.
 export function checkGenerationAccess({ email = '', env = {}, store } = {}) {
+  if (isDeploymentPreview(env)) {
+    return { allowed: false, status: 503, code: 'preview-generation-disabled', message: MESSAGES.disabled };
+  }
   if (truthy(env?.GENERATION_DISABLED)) {
     return { allowed: false, status: 503, code: 'generation-disabled', message: MESSAGES.disabled };
   }
   const allowlisted = decideBetaAccess({ email, mode: 'invite-only', allowlist: env?.BETA_ALLOWED_EMAILS }).allowed;
-  if (allowlisted) return { allowed: true, metered: false, reason: 'allowlisted' };
-
   if (accessMode(env) !== 'public') {
-    return { allowed: false, status: 403, code: 'not-allowlisted', message: MESSAGES.notAllowlisted };
+    return allowlisted ? { allowed: true, metered: false, reason: 'allowlisted' }
+      : { allowed: false, status: 403, code: 'not-allowlisted', message: MESSAGES.notAllowlisted };
+  }
+  if (!publicProvidersApproved(env)) {
+    return { allowed: false, status: 503, code: 'public-not-enabled', message: MESSAGES.publicUnavailable };
   }
 
   const normalized = normalizeEmail(email);
@@ -170,7 +198,7 @@ export function checkGenerationAccess({ email = '', env = {}, store } = {}) {
   }
 
   const quotaStore = store || quotaStoreFor(env);
-  if (!quotaStore.durable && !truthy(env?.PUBLIC_ALLOW_MEMORY_QUOTA)) {
+  if (!quotaStore.durable) {
     // Serverless memory cannot cap total spend, so public generation stays
     // closed until a durable usage store is configured.
     return { allowed: false, status: 503, code: 'quota-store-missing', message: MESSAGES.publicUnavailable };

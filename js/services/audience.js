@@ -1,4 +1,4 @@
-import { assertResearchReadyForAnalysis } from '../research-readiness.js';
+import { assertResearchReadyForAnalysis, compactResearchNeedsAudienceEvidence } from '../research-readiness.js';
 import { synthesizeAudience } from './ai.js';
 import { createEmptyAudienceProfile } from '../models.js';
 import { validateAudienceEvidence as validateItemEvidence } from '../prompts/audience.js';
@@ -155,6 +155,11 @@ function unavailableProfile(context, research, warning) {
 
 export async function analyzeAudience(context, configs = {}, options = {}) {
   assertResearchReadyForAnalysis(context?.research);
+  if (compactResearchNeedsAudienceEvidence(context?.research)) {
+    const error = new Error('This limited market draft does not contain reported audience evidence.');
+    error.code = 'research-needs-review';
+    throw error;
+  }
   const onStage = options.onStage || (() => {});
   stage(onStage, 0);
   const evidence = prepareAudienceEvidence(context);

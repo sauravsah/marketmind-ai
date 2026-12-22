@@ -1,3 +1,4 @@
+import {safeSourceUrl} from '../js/safe-source-url.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -85,11 +86,10 @@ test('research page offers to run research when nothing has been attempted, inst
   assert.match(app, /function researchNotRunPage[\s\S]*data-action="refresh-research"/);
 });
 
-test('source links only ever point at http(s) URLs', () => {
-  assert.match(app, /href="\$\{escapeHtml\(safeExternalUrl\(actual\.url\)\)\}"/);
-  const body = app.match(/function safeExternalUrl\(value\) \{[\s\S]*?\n\}/)[0];
-  const safeExternalUrl = new Function(`${body}; return safeExternalUrl;`)();
-  assert.equal(safeExternalUrl('javascript:alert(1)'), '#');
-  assert.equal(safeExternalUrl('data:text/html,hi'), '#');
-  assert.equal(safeExternalUrl('https://example.com/a'), 'https://example.com/a');
+test('source links preserve public evidence without credentials', () => {
+  assert.ok(app.includes("escapeHtml(safeSourceUrl(actual.url) || '#'"));
+  assert.equal(safeSourceUrl('javascript:alert(1)'), '');
+  assert.equal(safeSourceUrl('data:text/html,hi'), '');
+  assert.equal(safeSourceUrl('https://user:pass@example.com/a'), '');
+  assert.equal(safeSourceUrl('https://example.com/a?id=42&access_token=fixture'), 'https://example.com/a?id=42');
 });

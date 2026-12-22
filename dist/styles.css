@@ -2005,3 +2005,14 @@ main:focus { outline: none; }
   .public-actions .button-primary { padding-inline: 10px; white-space: nowrap; }
   .public-actions .button-primary svg { display: none; }
 }
+
+/* Reflect saved stage progress; motion never carries status by itself. */
+.journey-completion { display: block; width: 100%; height: .35rem; margin: .5rem 0 1rem; accent-color: currentColor; }
+.source-disclosure { margin-top: 1rem; }
+.source-disclosure > summary { cursor: pointer; width: fit-content; padding: .55rem .25rem; }
+.source-disclosure > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.source-disclosure > .source-grid { margin-top: .65rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .source-disclosure[open] > .source-grid { animation: reveal-source-grid 160ms ease-out; }
+}
+@keyframes reveal-source-grid { from { opacity: .7; } to { opacity: 1; } }
