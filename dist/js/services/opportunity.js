@@ -1,4 +1,5 @@
-import { assertResearchReadyForAnalysis } from '../research-readiness.js';
+import {radarEvidenceStep} from '../radar-evidence-step.js';
+import { assertResearchReadyForAnalysis, compactResearchNeedsAudienceEvidence } from '../research-readiness.js';
 import { synthesizeOpportunities } from './ai.js';
 import { getAudienceReviewSummary, getRadarEligibleAudienceItems } from '../audience-review.js';
 import { applyOpportunityConsistency } from './claim-consistency.js';
@@ -190,17 +191,18 @@ function normalizeOpportunity(raw, index, context, prepared) {
   if (!title || !thesis) return null;
   const knownIds = new Set(prepared.sourceIds);
   const marketSignals = itemCollection(raw.marketSignals, knownIds, 'observed', false);
-  const reviewedAudienceClaims = (prepared.audienceSignals || []).map((item, index) => ({ claimId: `aud-${index + 1}`, statement: item.statement }));
-  const reviewedByClaimId = new Map(reviewedAudienceClaims.map((item) => [item.claimId, item.statement]));
-  const reviewedStatements = new Set(reviewedAudienceClaims.map((item) => normalizedStatement(item.statement)));
-  // Link regenerated audience claims back to reviewed claims by claimId (the
-  // reviewed wording is restored) or by exact statement only. Anything else is
-  // rejected: a retryable empty result beats a misattributed audience claim.
-  const linkedAudienceSignals = (Array.isArray(raw.audienceSignals) ? raw.audienceSignals : []).map((item) => {
-    const reviewed = reviewedByClaimId.get(clean(item?.claimId));
-    return reviewed ? { ...item, statement: reviewed } : item;
-  });
-  const audienceSignals = itemCollection(linkedAudienceSignals, knownIds, 'hypothesis', false).filter((item) => reviewedStatements.has(normalizedStatement(item.statement)));
+  const reviewed = prepared.audienceSignals || [];
+  const audienceSignals = itemCollection((Array.isArray(raw.audienceSignals) ? raw.audienceSignals : []).flatMap((item) => {
+    const claimId = clean(item?.claimId);
+    if (claimId) {
+      const match = /^aud-([1-9][0-9]*)$/.exec(claimId);
+      const linked = match ? reviewed[Number(match[1]) - 1] : null;
+      return linked ? [linked] : [];
+    }
+    const supplied = normalizedStatement(typeof item === 'string' ? item : item?.statement);
+    const matches = supplied ? reviewed.filter((claim) => normalizedStatement(claim.statement) === supplied) : [];
+    return matches.length === 1 ? matches : [];
+  }), knownIds, 'hypothesis', true);
   if (!marketSignals.length || !audienceSignals.length) return null;
   const evidence = itemCollection(raw.evidence, knownIds, 'hypothesis', false);
   const contradictions = itemCollection(raw.contradictions, knownIds, 'inferred', false);
@@ -283,6 +285,14 @@ function baseRadar(context, readiness, status, warnings = [], now = new Date(), 
   return radar;
 }
 
+function evidenceStepRadar(context, readiness, now, variation, reason, providerCalls) {
+  if(!radarEvidenceStep(context))return null;
+  const radar=baseRadar(context,readiness,'evidence-step',['An evidence-based next step is available. No AI hypotheses were produced.'],now,variation);
+  radar.meta.failureReason=reason;
+  radar.meta.providerCalls=providerCalls;
+  return radar;
+}
+
 function stage(onStage, index, detail = '') {
   const current = STAGES[Math.min(index, STAGES.length - 1)];
   onStage({ ...current, detail });
@@ -296,6 +306,11 @@ export function researchIsStale(timestamp, now = new Date(), thresholdDays = 30)
 
 export async function identifyOpportunities(context, configs = {}, options = {}) {
   assertResearchReadyForAnalysis(context?.research);
+  if (compactResearchNeedsAudienceEvidence(context?.research)) {
+    const error = new Error('This limited market draft does not contain reported audience evidence.');
+    error.code = 'research-needs-review';
+    throw error;
+  }
   const now = options.now instanceof Date ? options.now : new Date();
   const variation = Number.isFinite(Number(options.variation)) ? Math.max(0, Math.floor(Number(options.variation))) : 0;
   const onStage = options.onStage || (() => {});
@@ -319,7 +334,11 @@ export async function identifyOpportunities(context, configs = {}, options = {})
   if (!prepared.sources.length) {
     return baseRadar(context, readiness, 'insufficient', ['No mapped research sources are available. Add or refresh market intelligence before generating opportunities.'], now, variation);
   }
-  if (!configs.ai?.apiKey) {
+  if (!configs.ai?.apiKey || options.evidenceOnly===true) {
+    if(configs.ai?.provider==='gemini-native'||options.evidenceOnly===true){
+      const fallback=evidenceStepRadar(context,readiness,now,variation,'ai-unavailable',{});
+      if(fallback)return fallback;
+    }
     return baseRadar(context, readiness, 'unavailable', ['MarketMind is temporarily unable to complete this analysis. Please try again.'], now, variation);
   }
   const stale = researchIsStale(prepared.researchTimestamp, now);
@@ -327,6 +346,10 @@ export async function identifyOpportunities(context, configs = {}, options = {})
   const synthesis = await synthesizeOpportunities({ ...context, intelligenceStatus: { research: readiness.researchStatus, audience: readiness.audienceStatus } }, prepared, configs.ai, { ...options, lens: options.lens || 'balanced', variation, callStats });
   stage(onStage, 5, 'Applying transparent score and confidence assessments.');
   if (!synthesis.candidate) {
+    if(configs.ai?.provider==='gemini-native'){
+      const fallback=evidenceStepRadar(context,readiness,now,variation,synthesis.reason||'unknown',callStats);
+      if(fallback)return fallback;
+    }
     const failed = baseRadar(context, readiness, 'failed', [synthesis.warning || 'Opportunity synthesis failed.'], now, variation);
     failed.meta.failureReason = synthesis.reason || 'unknown';
     failed.meta.providerCalls = callStats;
@@ -343,6 +366,10 @@ export async function identifyOpportunities(context, configs = {}, options = {})
     return baseRadar(context, readiness, 'insufficient', [synthesis.warning || 'No new opportunities beyond the earlier rounds. Try a different lens or refresh the evidence.'], now, variation);
   }
   if (!opportunities.length) {
+    if(configs.ai?.provider==='gemini-native'){
+      const fallback=evidenceStepRadar(context,readiness,now,variation,'no-usable-opportunities',callStats);
+      if(fallback)return fallback;
+    }
     // Synthesis completed but nothing usable survived normalization. That is a
     // retryable analysis failure, not proof that more evidence is needed, so
     // say so instead of showing the insufficient-evidence notice.
