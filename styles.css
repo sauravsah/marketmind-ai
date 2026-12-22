@@ -2005,3 +2005,23 @@ main:focus { outline: none; }
   .public-actions .button-primary { padding-inline: 10px; white-space: nowrap; }
   .public-actions .button-primary svg { display: none; }
 }
+
+/* The public fixed sample uses native disclosure; motion is optional. */
+.v4-fixed-demo { max-width: 70rem; margin: 0 auto; padding: clamp(2rem,6vw,5rem) clamp(1rem,4vw,2.5rem); scroll-margin-top: 5rem; }
+.v4-fixed-demo-title { max-width: 48rem; margin-bottom: 1.5rem; }
+.v4-fixed-demo-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap: 1rem; }
+.v4-fixed-demo-grid .v4-ev-card { min-height: 0; padding: 1.25rem; }
+.v4-fixed-demo-grid a { text-decoration: underline; text-underline-offset: .18em; }
+.v4-fixed-demo-plan { margin-top: 1.25rem; border: 1px solid currentColor; border-radius: .75rem; padding: .85rem 1rem; }
+.v4-fixed-demo-plan summary { cursor: pointer; font-weight: 650; }
+.v4-fixed-demo-plan summary:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.v4-fixed-demo-note { margin-top: 1rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .v4-fixed-demo-plan[open] .v4-fixed-demo-reveal { animation: fixed-demo-reveal 160ms ease-out; }
+  @keyframes fixed-demo-reveal { from { opacity: .7; } to { opacity: 1; } }
+}
+
+/* Fixed sample: typography must not inherit the animated landing heading. */
+.v4-fixed-demo-title { display: grid; gap: .75rem; }
+.v4-fixed-demo-title > .v4-h2 { position: static; transform: none; margin: 0; text-align: left; font-size: clamp(1.625rem, 4vw, 3.5rem); line-height: 1.12; overflow-wrap: anywhere; }
+.v4-fixed-demo-title > p { position: static; transform: none; margin: 0; line-height: 1.55; }
