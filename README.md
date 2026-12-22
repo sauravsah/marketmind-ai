@@ -117,3 +117,5 @@ Then verify the preview flow with an allowlisted Firebase test account: signup, 
 2. Set `PUBLIC_DAILY_USER_LIMIT` and `PUBLIC_DAILY_GLOBAL_LIMIT` to what you are willing to spend per day, and set a hard monthly budget on the AI and search provider accounts.
 3. Set `BETA_ACCESS_MODE=public` in Production and redeploy. Keep your own email in `BETA_ALLOWED_EMAILS` so you are never capped.
 4. If spend spikes, set `GENERATION_DISABLED=true` and redeploy.
+
+Git-backed Vercel previews intentionally disable provider generation. They do not inherit public activation, provider keys, or allowlisted testers as authorization to spend. Sign-in, feedback and saved work remain available.

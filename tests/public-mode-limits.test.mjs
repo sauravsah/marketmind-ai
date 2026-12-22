@@ -205,3 +205,22 @@ test('worker: feedback and access-request routes are rate limited per account', 
   for (let index = 0; index < 5; index += 1) assert.equal((await request()).status, 201);
   assert.equal((await request()).status, 429);
 });
+
+test('deployment previews stay non-spending before counters even with activation flags, provider config, and an allowlist', async () => {
+  for (const marker of [{VERCEL_ENV:'preview'},{VERCEL_TARGET_ENV:'preview'}]) {
+    for (const mode of ['public','invite-only']) {
+      const env={...approved,...redis,...marker,BETA_ACCESS_MODE:mode,BETA_ALLOWED_EMAILS:'preview@example.com',PREVIEW_GENERATION_ENABLED:'true'};
+      assert.equal(publicAccessSummary(env).generationEnabled,false);
+      assert.equal(checkGenerationAccess({email:'preview@example.com',env}).code,'preview-generation-disabled');
+      const result=await streamCall('preview-user','preview@example.com',env,'{"context":{"strategy":{"idea":"test"}}}');
+      assert.equal(result.status,503);
+      assert.equal((await result.json()).code,'preview-generation-disabled');
+    }
+  }
+});
+
+test('production invite-only decisions are unchanged by the preview lock', () => {
+  const env={VERCEL_ENV:'production',VERCEL_TARGET_ENV:'production',BETA_ALLOWED_EMAILS:'owner@example.com'};
+  assert.equal(publicAccessSummary(env).generationEnabled,true);
+  assert.deepEqual(checkGenerationAccess({email:'owner@example.com',env}),{allowed:true,metered:false,reason:'allowlisted'});
+});

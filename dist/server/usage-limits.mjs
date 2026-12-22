@@ -66,13 +66,19 @@ function publicProvidersApproved(env) {
   } catch { return false; }
 }
 
+// PR deployments are non-spending. Do not inherit an invite-only owner
+// bypass, a public activation flag, or a provider configuration into preview.
+function isDeploymentPreview(env) {
+  return envValue(env, 'VERCEL_ENV')==='preview' || envValue(env, 'VERCEL_TARGET_ENV')==='preview';
+}
+
 // Browser-safe summary for the public runtime config. No emails, no store
 // details, no counts.
 export function publicAccessSummary(env = {}) {
   const mode = accessMode(env);
   return {
     mode,
-    generationEnabled: !truthy(env?.GENERATION_DISABLED) &&
+    generationEnabled: !isDeploymentPreview(env) && !truthy(env?.GENERATION_DISABLED) &&
       (mode!=='public'||(publicProvidersApproved(env)&&!!redisCredentials(env)&&publicLimits(env).perUser>0&&publicLimits(env).global>0)),
     ...(mode === 'public' ? { dailyLimit: publicLimits(env).perUser } : {}),
   };
@@ -166,6 +172,9 @@ const MESSAGES = {
 // Returns { allowed: true, metered: boolean } or
 // { allowed: false, status, code, message }.
 export function checkGenerationAccess({ email = '', env = {}, store } = {}) {
+  if (isDeploymentPreview(env)) {
+    return { allowed: false, status: 503, code: 'preview-generation-disabled', message: MESSAGES.disabled };
+  }
   if (truthy(env?.GENERATION_DISABLED)) {
     return { allowed: false, status: 503, code: 'generation-disabled', message: MESSAGES.disabled };
   }
