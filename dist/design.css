@@ -1283,3 +1283,285 @@ h1 em, h2 em, .page-header h1 em, .auth-aside h2 em, .auth-form-card h1 em, .aut
 :root[data-theme="light"] .side-badge.done { color: #fff; background: #4a731a; }
 @media (max-width: 1080px) { .side-link.is-active::before { left: -16px; } }
 @media (max-width: 760px) { .side-link { min-height: 42px; font-size: 14px; } }
+
+/* Workspace navigation: collapse only on desktop; keep the existing mobile drawer. */
+.side-nav, .side-nav .side-group { grid-template-columns: minmax(0, 1fr); }
+.side-nav .side-link { gap: 8px; min-width: 0; }
+.side-nav .side-link .side-num, .side-nav .side-link .side-badge, .side-nav .side-link > .icon { flex: 0 0 auto; }
+.side-nav .side-link .side-label { flex: 1 1 auto; min-width: 0; }
+.app-shell .sidebar { box-sizing: border-box; padding-top: 20px; }
+.workspace-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding-inline: 2px; min-width: 0; }
+.workspace-sidebar-heading .brand-lockup { min-width: 0; gap: .55rem; padding: 0; }
+.workspace-sidebar-heading .brand-mark { flex: 0 0 28px; width: 28px; height: 28px; }
+.workspace-sidebar-brand { min-width: 0; }
+.workspace-sidebar-brand .brand-name { font-size: .975rem; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.workspace-nav-content .account-menu { margin-top: 16px; min-width: 0; }
+.workspace-nav-content .workspace-switcher { margin-top: 0; }
+.workspace-nav-content .side-nav { margin-top: 16px; }
+.workspace-nav-content .side-group { margin-top: 14px; }
+.workspace-nav-content .side-link.is-active { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 21%, transparent); }
+.workspace-nav-content .side-link.is-active .side-num { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--text-primary); }
+.app-shell .dashboard-page .dashboard-header h1 { font-size: clamp(2rem, 4.2vw, 3.625rem); line-height: 1.08; }
+.app-shell .dashboard-page .dashboard-header p { line-height: 1.55; }
+.app-shell .dashboard-first-run .dashboard-header { margin-bottom: 1.45rem; }
+.workspace-nav-toggle { display: grid; place-items: center; flex: 0 0 auto; width: 30px; height: 30px; border: 1px solid var(--border-soft); border-radius: 9px; color: var(--muted); background: transparent; padding: 0; cursor: pointer; }
+.workspace-nav-toggle:hover { background: var(--surface); color: var(--text-primary); }
+.workspace-nav-toggle:focus-visible { outline: 1px solid color-mix(in srgb, var(--accent) 75%, var(--text-primary)); outline-offset: 2px; }
+.workspace-nav-content { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; min-width: 0; }
+
+.mobile-drawer-close { display: none; }
+.app-shell .topbar .breadcrumb { min-width: 0; }
+.dashboard-first-run .first-run-actions, .dashboard-first-run .first-run-optional { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.dashboard-first-run .first-run-details { margin-top: 1.25rem; }
+.dashboard-first-run .first-run-details > summary { cursor: pointer; width: fit-content; font-weight: 600; }
+.dashboard-first-run .first-run-details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.dashboard-first-run .first-run-optional { margin-top: .75rem; }
+@media (min-width: 761px) {
+  .app-shell { --workspace-nav-rail: 60px; --workspace-nav-current: var(--sidebar-width); }
+  .app-shell.is-workspace-nav-hidden:not(.is-workspace-nav-peek) { --workspace-nav-current: var(--workspace-nav-rail); }
+  .app-shell .sidebar { width: var(--workspace-nav-current); }
+  .app-shell .main-content { min-width: 0; margin-left: var(--workspace-nav-current); width: calc(100% - var(--workspace-nav-current)); }
+  .app-shell.is-workspace-nav-hidden:not(.is-workspace-nav-peek) .sidebar { padding-inline: 8px; }
+  .app-shell.is-workspace-nav-hidden:not(.is-workspace-nav-peek) .workspace-sidebar-heading { flex-direction: column; justify-content: flex-start; gap: .45rem; }
+  .app-shell.is-workspace-nav-hidden:not(.is-workspace-nav-peek) .workspace-sidebar-brand { display: none; }
+  .app-shell.is-workspace-nav-hidden:not(.is-workspace-nav-peek) .workspace-nav-content { visibility: hidden; }
+  .app-shell.is-workspace-nav-hidden:not(.is-workspace-nav-peek) .workspace-nav-toggle .icon { transform: scaleX(-1); }
+
+}
+@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  .app-shell .sidebar { transition: width .22s cubic-bezier(.2,.75,.3,1), padding .22s cubic-bezier(.2,.75,.3,1); }
+  .app-shell .main-content { transition: width .22s cubic-bezier(.2,.75,.3,1), margin-left .22s cubic-bezier(.2,.75,.3,1); }
+  .app-shell.is-workspace-nav-peek .workspace-nav-content { animation: workspace-nav-peek .2s ease-out both; }
+  @keyframes workspace-nav-peek { from { opacity: .45; transform: translateX(-5px); } to { opacity: 1; transform: translateX(0); } }
+}
+@media (max-width: 760px) {
+  .app-shell .workspace-nav-toggle { display: none; }
+  .app-shell .sidebar { visibility: hidden; }
+  .menu-open .app-shell .sidebar { visibility: visible; }
+  .app-shell .mobile-drawer-close { display: block; align-self: flex-end; margin: 0 0 .75rem; }
+}
+
+/* Optional, no-request Brand Voice demo above the auth form. */
+.auth-voice-demo{margin:0 0 1.25rem;padding:1rem;border:1px solid var(--border-soft);border-radius:12px;background:var(--glass)}
+.auth-voice-demo h2{font-size:1.2rem;line-height:1.3;margin:.45rem 0}
+.auth-voice-demo p{font-size:.82rem;line-height:1.5;margin:.35rem 0;color:var(--public-muted)}
+.auth-voice-choices{border:0;padding:0;margin:.75rem 0;min-inline-size:0}
+.auth-voice-choices legend{font-size:.75rem;font-weight:600;margin-bottom:.5rem}
+.auth-voice-choices input{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.auth-voice-choices label{display:inline-block;padding:.4rem .6rem;border:1px solid var(--border-soft);border-radius:999px;font-size:.75rem;margin:0 .35rem .45rem 0;cursor:pointer}
+.auth-voice-choices input:checked+label{color:var(--accent-text);border-color:var(--accent)}
+.auth-voice-choices input:focus-visible+label{outline:2px solid var(--accent);outline-offset:2px}
+.auth-voice-result{background:var(--surface);padding:.75rem;border-radius:8px;min-height:5.5rem}
+.auth-voice-result .auth-voice-copy{display:none;margin:0;color:var(--text-primary)}
+.auth-voice-copy strong,.auth-voice-copy span{display:block}
+.auth-voice-copy strong{font-size:.75rem;margin-bottom:.3rem}
+#auth-voice-bold:checked~.auth-voice-result .auth-voice-bold,#auth-voice-friendly:checked~.auth-voice-result .auth-voice-friendly,#auth-voice-professional:checked~.auth-voice-result .auth-voice-professional{display:block}
+
+/* Compact sign-in with useful example separate from credentials. */
+.auth-layout.auth-layout-voice{align-items:center;gap:clamp(24px,4vw,56px);padding:22px 0 40px}
+.auth-voice-intro{min-width:0;max-width:520px}
+.auth-voice-intro>h2{font-size:clamp(24px,3.2vw,38px);line-height:1.12;margin:.6rem 0;letter-spacing:-.025em}
+.auth-voice-intro>p{font-size:.9rem;line-height:1.5;margin:.5rem 0 1rem;color:var(--public-muted)}
+.auth-layout-voice .auth-form-card{padding:clamp(22px,3vw,32px)}
+.auth-layout-voice .auth-form-card h1{font-size:clamp(28px,3vw,38px);line-height:1.12}
+.auth-layout-voice .auth-form-card>p{margin-bottom:16px}
+.auth-layout-voice .auth-form{gap:12px}
+.auth-layout-voice .auth-voice-demo{margin:0;padding:.9rem}
+.auth-layout-voice .auth-voice-result{min-height:0}
+@media(max-width:700px){.auth-layout.auth-layout-voice{grid-template-columns:minmax(0,1fr);gap:18px;padding:14px 0 24px}.auth-voice-intro>h2{font-size:25px}.auth-voice-intro>p{margin-bottom:.6rem}.auth-layout-voice .auth-form-card{padding:20px}}
+/* First-time guide reuses the existing setup and sample actions. */
+.welcome-tour-steps{list-style:none;padding:0;margin:12px 0;display:grid;gap:6px}
+.welcome-tour-steps li{padding:8px 10px;border:1px solid var(--border-soft);border-radius:8px;display:grid;gap:3px}
+.welcome-tour-steps strong{font-size:13px}
+.welcome-tour-steps span{font-size:12px;line-height:1.4;color:var(--public-muted,#9aa1bb)}
+.welcome-tour-dialog .onboarding-choice-list{margin:12px 0 4px;gap:6px}
+.welcome-tour-dialog .onboarding-choice{padding:10px 12px}
+.welcome-tour-dialog .welcome-tour-note{font-size:12px;line-height:1.45}
+@media(prefers-reduced-motion:reduce){.welcome-tour-dialog{animation:none!important}}
+
+:root[data-theme="light"] .welcome-tour-dialog .welcome-tour-steps span{color:#a2a6b4}
+
+/* Signup discovery and returning sign-in use content-driven compact layouts. */
+.auth-page-compact .auth-brand{padding-block:16px}
+.auth-page-compact .auth-layout{flex:1 0 auto;padding:12px 0 22px;gap:clamp(18px,3vw,44px)}
+.auth-page-compact .auth-footer{padding:12px 0 15px;row-gap:6px}
+.auth-page-compact .auth-form-card{padding:24px;min-width:0}
+.auth-page-compact .auth-form-card h1{font-size:clamp(28px,3vw,36px);line-height:1.12;margin:10px 0 8px}
+.auth-page-compact .auth-form-card>p{margin-bottom:10px}
+.auth-page-compact .auth-form-card .auth-switch{margin:14px 0 0}
+.auth-page-compact .auth-form-card .auth-pilot-note,.auth-page-compact .auth-form-card .auth-legal-note{margin:9px 0 0;font-size:12px;line-height:1.45}
+.auth-page-compact .auth-form{gap:10px}
+.auth-page-compact .auth-form .field{gap:5px}
+.auth-page-compact .auth-form input{min-height:44px}
+.auth-layout.auth-layout-signin{grid-template-columns:minmax(0,460px);justify-content:center;align-items:center}
+.auth-layout.auth-layout-signin .auth-form-card{width:100%}
+@media(max-width:700px){.auth-page-compact .auth-layout{gap:16px;padding:12px 0 20px}.auth-page-compact .auth-form-card{padding:20px}}
+
+/* Show all review values distinctly, with a direct edit action. */
+.onboarding-done-list .onboarding-review-row{display:grid;grid-template-columns:minmax(5.5rem,.8fr) minmax(0,1.5fr) auto;gap:8px;align-items:center;padding:8px 0}
+.onboarding-review-row>span{min-width:0;overflow-wrap:anywhere;text-align:left}
+.onboarding-review-row>button{padding:4px 8px;min-height:32px}
+@media(max-width:420px){.onboarding-done-list .onboarding-review-row{grid-template-columns:minmax(0,1fr) auto}.onboarding-review-row>span{grid-column:1;grid-row:2}.onboarding-review-row>button{grid-column:2;grid-row:1 / span 2}}
+
+.brand-detail-tip { margin: .65rem 0 .35rem; line-height: 1.5; }
+
+/* Workspace and tablet refinement: wrapping, flexible cards, and single-column forms. */
+.app-shell .workspace-copy span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-shell .breadcrumb>span:first-child,.app-shell .breadcrumb>strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-shell .topbar-actions{flex:0 0 auto}
+.app-shell .brand-summary-ready,.app-shell .brand-summary-empty,.app-shell .workspace-brand-summary{flex-wrap:wrap}
+.app-shell .brand-summary-ready>div:nth-child(2),.app-shell .brand-summary-empty>div:nth-child(2){flex:1 1 10rem;min-width:0;overflow-wrap:anywhere}
+.app-shell .brand-summary-ready .quiet-button,.app-shell .brand-summary-empty .quiet-button{max-width:100%;white-space:normal;margin-left:0}
+.app-shell .dashboard-signal-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr))}
+.app-shell .dashboard-signal:last-child{grid-column:auto}
+.app-shell .dashboard-signal-copy strong,.app-shell .dashboard-signal-copy small{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.app-shell :is(.strategy-main,.brand-main,.workspace-main,.strategy-aside,.brand-aside,.workspace-aside,.source-copy,.strategy-row-copy){min-width:0}
+.app-shell :is(.source-copy strong,.strategy-row-copy strong,.history-row strong){white-space:normal;overflow-wrap:anywhere}
+.app-shell :is(.source-copy span,.strategy-row-copy span,.workspace-brand-summary>div:nth-child(2),.opportunity-detail-header h1,.signal-card h3,.theme-card h3,.territory-card h3,.audience-item p,.compare-row>div,.territory-compare-row>div){overflow-wrap:anywhere}
+.app-shell :is(.research-header-actions,.campaign-overview-actions,.opportunity-detail-actions,.section-heading-actions){flex-wrap:wrap;max-width:100%;min-width:0}
+.app-shell .opportunity-toolbar select{min-width:min(100%,240px);max-width:100%}
+@media(min-width:761px) and (max-width:1080px){
+.app-shell :is(.strategy-layout,.brand-layout,.workspace-layout){grid-template-columns:minmax(0,1fr)}
+.app-shell :is(.strategy-aside,.brand-aside,.workspace-aside){position:static;width:100%}
+.app-shell .page-header{align-items:flex-start;flex-direction:column;gap:14px}
+.app-shell .audience-setup-aside{grid-template-columns:minmax(0,1fr)}
+.app-shell .territory-grid,.app-shell .channel-role-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+}
+@media(max-width:480px){
+.app-shell .workspace-brand-summary .workspace-ready{margin-left:0}
+.app-shell .breadcrumb>span:first-child{max-width:7rem}
+.app-shell .source-domain{width:70px}
+.app-shell .source-row{gap:8px}
+}
+.app-shell .breadcrumb,.app-shell .dashboard-signal-copy small{color:var(--muted)}
+:root:not([data-theme="light"]) .app-shell .dashboard-signal.ready .dashboard-signal-copy small{color:#abc078}
+:root[data-theme="light"] .app-shell :is(.context-state.ready,.workspace-ready,.workspace-status>div:not(.eyebrow) strong){color:var(--accent-text)}
+:root[data-theme="light"] .app-shell .workspace-brand-summary strong{color:var(--text-primary)}
+:root[data-theme="light"] .app-shell :is(.workspace-brand-copy,.workspace-status>div:not(.eyebrow),.workspace-brand-summary span:not(.context-avatar):not(.workspace-ready)){color:var(--muted)}
+/* Results surfaces: scoped wrapping, readable metadata, and accessible source detail.
+   Append after design.css. No change to scoring, evidence labels or workflow. */
+:is(.research-page, .audience-page, .radar-page, .campaign-page) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:is(.research-page, .audience-page, .radar-page, .campaign-page) .page-header > div:first-child,
+:is(.research-header-actions, .campaign-overview-actions, .opportunity-detail-actions),
+:is(.research-snapshot, .snapshot-metrics, .theme-grid, .signal-list, .audience-item-list, .opportunity-compare, .territory-comparison, .channel-role-grid, .campaign-overview-strip, .campaign-confirmation-grid, .concept-grid) > * {
+  min-width: 0;
+}
+:is(.research-header-actions, .campaign-overview-actions, .opportunity-detail-actions, .campaign-form-actions, .section-heading-actions, .territory-actions) {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+:is(.research-header-actions, .campaign-overview-actions, .opportunity-detail-actions, .campaign-form-actions, .section-heading-actions) .button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+:is(.signal-card-top, .signal-tags, .signal-bottom, .audience-item-top, .opportunity-card-top, .opportunity-evidence-row-top, .loading-board-top, .campaign-claim-top, .territory-card-top) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+:is(.signal-evidence, .opportunity-evidence-buttons, .audience-source-checks) {
+  min-width: 0;
+  max-width: 100%;
+}
+:is(.signal-evidence, .opportunity-evidence-buttons) button {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+:is(.signal-evidence, .opportunity-evidence-buttons) button .icon {
+  flex: none;
+}
+/* Comparison tables keep their columns in their own horizontal scroller,
+   rather than enlarging the entire workspace; all columns remain accessible. */
+:is(.compare-grid, .territory-compare-grid) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+:is(.compare-row, .territory-compare-row) > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.source-modal {
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.source-modal .source-link { max-width: 100%; overflow-wrap: anywhere; }
+.source-modal :is(.modal-detail-grid, .source-trust-check) > * { min-width: 0; }
+/* Small metadata that was below 4.5:1 against the dark cards. */
+:root:not([data-theme="light"]) :is(.source-quality small, .signal-evidence button small, .audience-item-meta) { color: var(--muted); }
+:root[data-theme="light"] :is(.source-quality small, .signal-evidence button small) { color: var(--muted); }
+:root[data-theme="light"] .audience-item .audience-item-meta { color: #a8aec1; }
+:root[data-theme="light"] .opportunity-evidence-row .audience-item-meta { color: var(--muted); }
+:root[data-theme="light"] :is(.research-loading, .audience-loading, .opportunity-loading, .campaign-loading) .loading-context { color: var(--text-secondary); }
+/* The loading board remains dark in light mode; retain light-on-dark contrast. */
+:root[data-theme="light"] .loading-board :is(.status-kicker, .loading-depth) { color: #a8b4da; }
+:root[data-theme="light"] .loading-board .research-stage:not(.active):not(.complete),
+:root[data-theme="light"] .loading-board .research-stage:not(.active):not(.complete) .stage-marker { color: #a8aec1; }
+@media (max-width: 760px) {
+  :is(.research-page, .audience-page, .radar-page, .campaign-page) .page-header h1 {
+    font-size: clamp(32px, 9vw, 46px);
+    line-height: 1.08;
+  }
+  :is(.research-loading, .audience-loading, .opportunity-loading, .campaign-loading, .research-empty) h1 {
+    font-size: clamp(32px, 9vw, 46px);
+    line-height: 1.08;
+  }
+  :is(.research-page, .audience-page, .radar-page, .campaign-page) :is(.signals-heading, .audience-section-heading) {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .source-row { gap: 8px; }
+  .source-domain { width: clamp(55px, 20vw, 92px); }
+  .source-copy strong { white-space: normal; overflow-wrap: anywhere; }
+  .campaign-overview-strip.mismatch { grid-template-columns: minmax(0, 1fr); }
+  .campaign-overview-strip.mismatch > div { padding: 16px; border-right: 0; border-bottom: 1px solid #272e45; }
+  .campaign-overview-strip.mismatch > div:last-child { border-bottom: 0; }
+  .opportunity-toolbar select { min-width: 0; max-width: 100%; }
+}
+
+/* Workspace readability: neutral charcoal in dark mode; near-black text on white.
+   Public landing creative stays unchanged. Semantic warning and evidence colours stay distinct. */
+:root:not([data-theme="light"]) :is(.app-shell,.auth-page,.migration-page,.public-loading){
+--bg:#111111;--bg-deep:#0c0c0c;--surface:#181818;--surface-secondary:#202020;--surface-tertiary:#292929;--border:#393939;--border-soft:#2d2d2d;--text-primary:#f0f0f0;--text-secondary:#d0d0d0;--muted:#b0b0b0;--public-bg:#111111;--public-surface:#181818;--public-line:rgba(255,255,255,.14);--public-ink:#f0f0f0;--public-muted:#bdbdbd;--public-panel:#1b1b1b;--line:rgba(255,255,255,.13);--card-bg:linear-gradient(180deg,#202020,#181818);--card-border:#343434;--glass:rgba(24,24,24,.9);--grad:linear-gradient(115deg,#d4f56a,#c3e28f);--grad-soft:linear-gradient(115deg,rgba(212,245,106,.13),rgba(255,255,255,.025));--text-grad:linear-gradient(100deg,#f0f0f0,#d4f56a);background:var(--bg);color:var(--text-primary)
+}
+:root:not([data-theme="light"]) .app-shell .sidebar{background:#141414;border-right-color:#2e2e2e}
+:root:not([data-theme="light"]) .app-shell .sidebar::after{background:none}
+:root:not([data-theme="light"]) .app-shell .topbar{background:#111111;border-bottom-color:#2e2e2e;backdrop-filter:none}
+:root:not([data-theme="light"]) .app-shell .hero-panel{background:linear-gradient(135deg,#1e2218,#151515);border-color:var(--border)}
+:root:not([data-theme="light"]) .app-shell .progression-wrap{background:var(--surface);border-color:var(--border-soft)}
+:root:not([data-theme="light"]) .app-shell :is(.workspace-switcher,.account-popover,.tag-input,.input-tag,.source-modal,.source-snippet,.loading-board,.evidence-coverage-card,.radar-intelligence-status,.radar-summary,.assessment-card,.validation-card,.campaign-overview-strip,.concept-card,.campaign-next-card,.campaign-empty-card,.campaign-editor,.territory-comparison,.opportunity-compare,.audience-snapshot,.audience-review-toolbar,.audience-claim-editor,.audience-validation-editor,.feedback-dialog,.sample-field,.sample-card){background:var(--surface);border-color:var(--border)}
+:root:not([data-theme="light"]) .app-shell :is(.field input,.field textarea,.field select,.example-field textarea,.opportunity-toolbar select,.audience-claim-editor textarea){background:#141414;border-color:var(--border);color:var(--text-primary)}
+:root:not([data-theme="light"]) .app-shell :is(.field input,.field textarea,.field select)::placeholder{color:var(--muted)}
+:root:not([data-theme="light"]) .app-shell :is(.dashboard-signal,.tone-option,.audience-review-filter,.audience-source-checks label,.onboarding-chip,.onboarding-starter,.onboarding-choice){background:#1c1c1c;border-color:#3b3b3b;color:#d0d0d0}
+:root:not([data-theme="light"]) .app-shell :is(.tone-option.selected,.trait-chip.selected,.strictness-option.selected,.onboarding-chip.selected,.onboarding-starter.selected,.audience-review-filter.selected,.sample-card.opp-selectable.selected,.audience-source-checks label:has(input:checked)){background:#252c1b;border-color:#8ea64b;color:#e0f1c2}
+:root:not([data-theme="light"]) .app-shell :is(.breadcrumb,.field-meta,.card-note,.workspace-brand-copy,.workspace-status>div:not(.eyebrow),.source-copy span,.strategy-row-copy span,.dashboard-signal-copy small,.audience-generated-note){color:var(--muted)}
+:root:not([data-theme="light"]) .app-shell :is(.progression-stage-copy strong,.side-label){color:var(--text-primary)}
+:root:not([data-theme="light"]) .app-shell :is(.progression-stage.locked,.side-link.is-locked){color:#b0b0b0;opacity:1}
+:root:not([data-theme="light"]) .app-shell :is(.progression-stage.locked .progression-stage-copy strong,.side-link.is-locked .side-label){color:#b0b0b0}
+:root:not([data-theme="light"]) .app-shell .side-link.is-active::before{background:var(--accent)}
+:root:not([data-theme="light"]) .app-shell .button-primary:not(:disabled){box-shadow:0 1px 0 #ffffff35 inset,0 10px 30px -16px #b9d86b55}
+:root:not([data-theme="light"]) :is(.auth-page,.migration-page)::before,:root:not([data-theme="light"]) .auth-page::after{opacity:.08;filter:blur(90px)}
+:root:not([data-theme="light"]) :is(.auth-page .auth-form-card,.auth-page .auth-message-card,.migration-page .migration-card){background:var(--surface);border-color:var(--border);box-shadow:0 20px 60px -30px #000}
+:root:not([data-theme="light"]) .auth-page .auth-form input{background:#141414;color:var(--text-primary);border-color:var(--border)}
+:root[data-theme="light"] :is(.app-shell,.auth-page,.migration-page,.public-loading){--text-primary:#161616;--text-secondary:#292929;--muted:#454545;--public-ink:#161616;--public-muted:#454545}
+:root[data-theme="light"] .app-shell :is(.page-header p,.section-heading p,.field label,.progression-header p,.progression-helper:not(.stale):not(.ready),.field-meta,.card-note,.dashboard-section-heading p,.dashboard-signal-copy small,.workspace-brand-copy,.workspace-status>div:not(.eyebrow),.source-copy strong,.source-copy span,.strategy-row-copy span,.strategy-date,.breadcrumb,.workspace-copy span){color:var(--text-secondary)}
+:root[data-theme="light"] .app-shell :is(.progression-stage-copy strong,.side-label){color:#161616}
+:root[data-theme="light"] .app-shell :is(.progression-stage,.side-link){color:#292929}
+:root[data-theme="light"] .app-shell :is(.side-link.is-locked,.progression-stage.locked){opacity:1;color:#505050}
+:root[data-theme="light"] .app-shell :is(.side-link.is-locked .side-label,.progression-stage.locked .progression-stage-copy strong){color:#505050}
+:root[data-theme="light"] .app-shell .progression-stage.complete .progression-stage-copy small{color:#365c19}
+:root[data-theme="light"] .app-shell .progression-stage.needs-review .progression-stage-copy small{color:#825500}
+:root[data-theme="light"] .app-shell .progression-stage.current{border-color:#6b8d34}
+:root[data-theme="light"] .auth-page :is(.auth-form-card p,.auth-message-card p,.auth-form label,.auth-voice-intro>p,.auth-voice-demo p){color:#292929}
+:root[data-theme="light"] .app-shell :is(.source-modal,.source-snippet,.campaign-differentiation,.concept-card,.campaign-phases,.campaign-next-card,.campaign-editor,.territory-card,.territory-comparison,.campaign-overview-strip,.radar-summary,.audience-snapshot,.campaign-confirmation,.assessment-card,.research-unavailable,.cta-box,.voice-preview-card,.interpretation,.campaign-notice,.radar-notice,.audience-review-gate,.audience-review-note,.audience-review-filter,.audience-depth-option,.audience-source-checks label,.audience-review-actions button,.audience-editor-actions .quiet-button,.audience-item,.audience-item-hypothesis,.audience-item-observed,.audience-item-unknown,.audience-research-ready,.audience-research-light,.campaign-ready-banner,.radar-intelligence-status,.radar-stale-banner,.research-light-banner,.audience-update-banner,.campaign-incomplete-banner,.campaign-progress,.opportunity-compare,.opportunity-thesis,.opportunity-object,.detail-object,.contradiction-detail,.phase-note,.example-callout,.loading-board,.validation-card,.evidence-coverage-card,.toast,.optional-details,.feedback-dialog,.onboarding-dialog){--text-primary:#f0f0f0;--text-secondary:#d0d0d0;--muted:#b0b0b0;--public-muted:#bdbdbd;--public-ink:#f0f0f0;--accent-text:#d4f56a}
+:root[data-theme="light"] .app-shell :is(.optional-details,.feedback-dialog,.onboarding-dialog,.campaign-editor) :is(.field label,.field-meta,.card-note){color:var(--text-secondary)}

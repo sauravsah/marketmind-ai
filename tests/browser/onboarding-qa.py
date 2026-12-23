@@ -27,10 +27,10 @@ try:
    page.route('**/api/**',block)
    page.goto('http://localhost:4187/?qa_verified=1#dashboard')
    # 1. Fresh workspace auto-opens the choice screen.
-   page.get_by_text('Two quick ways in.',exact=True).wait_for(timeout=8000)
+   page.get_by_text('Welcome to MarketMind.',exact=True).wait_for(timeout=8000)
    page.screenshot(path=f'{OUT}/choice-{width}.png')
    # 2. Questions path.
-   page.get_by_role('button',name='Answer five quick questions',exact=False).click()
+   page.get_by_role('button',name='Set up my brand',exact=False).click()
    page.locator('#onboarding-brand').fill('Stride QA')
    page.get_by_role('button',name='Consumer app',exact=True).click()
    page.get_by_role('button',name='Next',exact=True).click()
@@ -63,7 +63,7 @@ try:
    assert page.evaluate('localStorage.getItem("marketmind.account.onboarding-qa.strategies")') in (None,'null','[]')
    # 4. Record written: dashboard no longer auto-opens, but the card remains while empty.
    page.goto('http://localhost:4187/?qa_verified=1#dashboard');page.locator('h1').wait_for()
-   assert page.locator('text=Two quick ways in.').count()==0
+   assert page.locator('text=Welcome to MarketMind.').count()==0
    page.get_by_text('Get set up your way.',exact=True).wait_for()
    # 5. Example workspace: gates, labels, leave.
    page.get_by_role('button',name='Explore an example',exact=True).click()
