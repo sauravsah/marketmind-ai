@@ -1565,3 +1565,43 @@ h1 em, h2 em, .page-header h1 em, .auth-aside h2 em, .auth-form-card h1 em, .aut
 :root[data-theme="light"] .auth-page :is(.auth-form-card p,.auth-message-card p,.auth-form label,.auth-voice-intro>p,.auth-voice-demo p){color:#292929}
 :root[data-theme="light"] .app-shell :is(.source-modal,.source-snippet,.campaign-differentiation,.concept-card,.campaign-phases,.campaign-next-card,.campaign-editor,.territory-card,.territory-comparison,.campaign-overview-strip,.radar-summary,.audience-snapshot,.campaign-confirmation,.assessment-card,.research-unavailable,.cta-box,.voice-preview-card,.interpretation,.campaign-notice,.radar-notice,.audience-review-gate,.audience-review-note,.audience-review-filter,.audience-depth-option,.audience-source-checks label,.audience-review-actions button,.audience-editor-actions .quiet-button,.audience-item,.audience-item-hypothesis,.audience-item-observed,.audience-item-unknown,.audience-research-ready,.audience-research-light,.campaign-ready-banner,.radar-intelligence-status,.radar-stale-banner,.research-light-banner,.audience-update-banner,.campaign-incomplete-banner,.campaign-progress,.opportunity-compare,.opportunity-thesis,.opportunity-object,.detail-object,.contradiction-detail,.phase-note,.example-callout,.loading-board,.validation-card,.evidence-coverage-card,.toast,.optional-details,.feedback-dialog,.onboarding-dialog){--text-primary:#f0f0f0;--text-secondary:#d0d0d0;--muted:#b0b0b0;--public-muted:#bdbdbd;--public-ink:#f0f0f0;--accent-text:#d4f56a}
 :root[data-theme="light"] .app-shell :is(.optional-details,.feedback-dialog,.onboarding-dialog,.campaign-editor) :is(.field label,.field-meta,.card-note){color:var(--text-secondary)}
+
+/* Brand continuity with landing v4: colorful display accents, readable work surfaces. */
+:is(.app-shell,.auth-page){--v-lime:#c6f432;--v-aqua:#20e3c2;--v-iris:#7b5cff;--v-pink:#ff5fa2;--v-amber:#ffb84d;--v-grad:linear-gradient(100deg,#b6ea12 0%,#14d6b4 32%,#7b5cff 66%,#ff4f97 100%);--brand-action:linear-gradient(115deg,#c6f432,#20e3c2);--text-grad:linear-gradient(100deg,#b6ea12 0%,#14d6b4 32%,#9d89ff 66%,#ff5fa2 100%)}
+:root:not([data-theme="light"]) :is(.app-shell,.auth-page){--bg:#111115;--bg-deep:#0c0c10;background:radial-gradient(60rem 38rem at 100% 0%,#7b5cff15,transparent 68%),radial-gradient(42rem 30rem at 0% 75%,#20e3c209,transparent 70%),var(--bg)}
+:root:not([data-theme="light"]) .app-shell .sidebar{background:linear-gradient(160deg,#19171e,#141418 58%,#141718);border-right-color:#393640}
+:root:not([data-theme="light"]) .app-shell .topbar{background:#15141a;border-bottom-color:#35323d}
+:root:not([data-theme="light"]) .app-shell .hero-panel{background:radial-gradient(36rem 22rem at 85% 8%,#7b5cff2b,transparent 70%),radial-gradient(26rem 18rem at 0% 0%,#ff5fa219,transparent 70%),radial-gradient(26rem 17rem at 100% 100%,#20e3c21c,transparent 70%),linear-gradient(135deg,#16171b,#141416);border-color:#3d3847}
+:root:not([data-theme="light"]) .app-shell .progression-wrap{background:radial-gradient(28rem 8rem at 100% 0%,#7b5cff15,transparent 70%),var(--surface);border-color:#39353f}
+.app-shell .workspace-nav-content .side-link.is-active{background:linear-gradient(110deg,#c6f43218,#20e3c212,#7b5cff1c);box-shadow:inset 0 0 0 1px #7b5cff65}
+:root:not([data-theme="light"]) .app-shell .side-link.is-active::before,.app-shell .side-link.is-active::before{background:linear-gradient(180deg,var(--v-lime),var(--v-aqua),var(--v-iris),var(--v-pink))}
+.app-shell .workspace-nav-content .side-link.is-active .side-num{background:var(--brand-action);color:#0b0716}
+.app-shell .progression-stage.current:not(.needs-review):not(.complete){border-color:#7b5cff9c;box-shadow:0 0 0 1px #20e3c23b,0 10px 26px -15px #7b5cff77}
+:is(.app-shell,.auth-page) .button-primary:not(:disabled),:is(.app-shell,.auth-page) .button-primary:hover:not(:disabled){background:var(--brand-action);color:#0b0716;box-shadow:0 1px 0 #ffffff40 inset,0 10px 28px -14px #20e3c275}
+.app-shell .side-nav .side-link{padding-block:7px;min-height:38px;align-items:center}
+.app-shell .workspace-nav-content .side-link .side-label{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25;overflow-wrap:break-word;min-width:0}
+:root[data-theme="light"] :is(.app-shell,.auth-page){--v-grad:linear-gradient(100deg,#4a7800 0%,#007e6a 32%,#5a3cf0 66%,#c52265 100%);--text-grad:var(--v-grad)}
+:root[data-theme="light"] .app-shell .hero-panel{background:radial-gradient(32rem 20rem at 85% 0%,#7b5cff14,transparent 70%),radial-gradient(24rem 18rem at 0% 0%,#ff5fa20d,transparent 70%),radial-gradient(24rem 16rem at 95% 100%,#20e3c218,transparent 70%),#fff}
+@supports((background-clip:text) or (-webkit-background-clip:text)){.app-shell .hero-copy h2 span{background:var(--text-grad);background-clip:text;-webkit-background-clip:text;color:transparent}}
+
+/* Geometry audit: keep dashboard diagram in normal flow under narrow card copy. */
+.app-shell .dashboard-page{container-name:dashboard;container-type:inline-size}
+@container dashboard (max-width:620px){
+ .hero-panel{display:flex;flex-direction:column;align-items:stretch;gap:16px;min-height:0;height:auto;padding:24px}
+ .hero-copy{width:100%;min-width:0}
+ .hero-diagram{position:relative;inset:auto;flex:none;align-self:center;width:310px;height:255px;transform:scale(.8);transform-origin:center;max-width:none}
+ @supports(zoom:1){.hero-diagram{zoom:.8;transform:none}}
+}
+@container dashboard (max-width:420px){
+ .hero-panel{padding:20px}
+ .hero-copy h2{font-size:clamp(26px,9cqi,36px);overflow-wrap:break-word}
+ .hero-diagram{transform:scale(.66)}
+ @supports(zoom:1){.hero-diagram{zoom:.66;transform:none}}
+}
+@supports not (container-type:inline-size){
+ @media(max-width:950px){
+ .app-shell .dashboard-page .hero-panel{display:flex;flex-direction:column;align-items:stretch;gap:16px;min-height:0;height:auto;padding:20px}
+ .app-shell .dashboard-page .hero-copy{width:100%;min-width:0}
+ .app-shell .dashboard-page .hero-diagram{position:relative;inset:auto;flex:none;align-self:center;width:310px;height:255px;transform:scale(.66);transform-origin:center;max-width:none}
+ }
+}
