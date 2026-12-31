@@ -46,3 +46,14 @@ test('known factual errors still block draft research',()=>{
 test('reported consumer context does not automatically establish observed target-buyer behavior',()=>{
  const profile=validateAudienceProfile({observedBehaviors:[{statement:'Retail buyers follow creators.',evidenceType:'observed',sourceIds:['report']}]},[{id:'report'}],{research:{evidenceAudit:{audienceEvidence:'reported-context-only-target-match-unverified'}}});assert.equal(profile.observedBehaviors[0].evidenceType,'inferred');
 });
+
+test('fictional coffee examples cannot establish live prices, distribution or audience behavior',()=>{
+ const examples=['A fictional Bengaluru café menu lists cold brew for ₹180 per bottle.','In a fictional survey of office workers in Mumbai, respondents reported drinking coffee at work.','A fictional retailer offers cold brew at two Bengaluru stores.'];
+ const input=examples.map((snippet,i)=>({id:String(i),title:'Coffee',snippet}));
+ input.push({id:'real',title:'Coffee shop',snippet:'The café uses fictional characters in its advertising.'});
+ const contract=selectResearchEvidence(input);
+ assert.deepEqual(contract.packet.map(s=>s.id),['real']);
+ assert.equal(contract.diagnostics.filter(d=>d.reason==='simulated-source').length,3);
+ const marketSignals=examples.map((quote,i)=>({summary:'Cold brew is available.',evidence:[{sourceId:String(i),quote}]}));
+ assert.equal(validateResearchEvidence({marketSignals},contract).researchSummary,'');
+});

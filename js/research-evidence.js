@@ -4,6 +4,8 @@ import { PACKET_BUDGET, rankSources } from './prompts/budget.js';
 // Extractive provenance contract, not semantic support verification. Raw sources
 // stay intact. Eligibility is about what a supplied span can safely carry.
 export const RESEARCH_SIGNAL_KEYS = ['marketSignals', 'audienceSignals', 'industryDevelopments', 'culturalSignals', 'competitorSignals', 'events', 'technologySignals'];
+// Match explicit labels on evidence, without excluding topics like fictional characters.
+const SIMULATED_SOURCE = /\b(?:fictional|simulated|fabricated|hypothetical|mock)\s+(?:[\p{L}\p{N}-]+\s+){0,3}(?:survey|menu|store|retailer|dataset|interviews?|case study|prices?|price list|data|market report)\b/iu;
 const REDACTION = /\*{2,}|\[redacted\]|\bxxx\b/i;
 const OFFER = /\b(?:we help|our (?:service|platform|mission)|finds? .{0,60}buyers|connect(?:s|ing)? .{0,80}brands|wholesale pricing|book(?:s|ing)? .{0,30}meetings)\b/i;
 const DIRECT_REPORT = /\b(?:survey|interviews?|respondents?|participants?)\b.{0,100}\b(?:report(?:ed|s)?|said|found|prefer(?:red)?|use[sd]?|purchas(?:e|ed))\b/i;
@@ -23,6 +25,10 @@ export function selectResearchEvidence(sources = [], overrides = {}) {
   const ranked = rankSources(sources);
   const diagnostics = [];
   const eligible = ranked.flatMap(source => {
+    if (SIMULATED_SOURCE.test(source.title || '') || SIMULATED_SOURCE.test(source.snippet || '')) {
+      diagnostics.push({sourceId:source.id, reason:'simulated-source'});
+      return [];
+    }
     const role = roleFor(source);
     const original = sentences(source.snippet);
     const spans = original.filter(text => {
@@ -31,6 +37,8 @@ export function selectResearchEvidence(sources = [], overrides = {}) {
       return !rejected;
     });
     if (!spans.length) { diagnostics.push({ sourceId: source.id, reason: 'no-usable-complete-span' }); return []; }
+    // Keep direct testimony in the bounded packet even after a long introduction.
+    if (role === 'reported-behavior-context') spans.sort((a,b) => Number(DIRECT_REPORT.test(b)) - Number(DIRECT_REPORT.test(a)));
     const eventDateSpan = role === 'event-context' ? spans.find(text => EVENT_DATE.test(text)) : null;
     return [{ source, role, spans: eventDateSpan ? [eventDateSpan, ...spans.filter(text => text !== eventDateSpan)] : spans, eventDateAvailable: !!eventDateSpan }];
   });
