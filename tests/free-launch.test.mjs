@@ -30,7 +30,7 @@ for(const [name,industry,audience,market,goal] of [
  const claim={statement:quote,evidenceType:'observed',sourceIds:[id],confidence:'low'};
  const signal={title:industry,summary:quote,evidence:[{sourceId:id,quote}]};
  const replies=[{marketSignals:[signal],audienceSignals:[signal]},{summary:quote,observedBehaviors:[claim]},
- {opportunities:[{title:goal,strategicThesis:'Test the audience response to '+industry,marketSignals:[claim],audienceSignals:[{...claim,claimId:'aud-1'}],sourceIds:[id]}]},
+ {opportunities:[{title:'Unsupported 71%',strategicThesis:'Unsupported combined percentage',marketSignalId:'mkt-1',audienceClaimId:'aud-1'},{title:goal,strategicThesis:'Test the audience response to '+industry,marketSignalId:'mkt-1',audienceClaimId:'aud-1'}]},
  {name:goal,campaignThesis:{statement:goal,evidenceType:'hypothesis',sourceIds:[id]}}];
  const searches=[];
  const options={fetchImpl:async(url,init)=>{
@@ -49,7 +49,7 @@ for(const [name,industry,audience,market,goal] of [
  context.audience=applyAudienceClaimReview(profile,profile.observedBehaviors[0].id,'approve');
  const radar=await identifyOpportunities(context,config,options);
  assert.equal(radar.meta.status,'ready',JSON.stringify(radar.meta));
- context.opportunity=radar.opportunities[0];
+ assert.equal(radar.opportunities.length,1);context.opportunity=radar.opportunities[0];
  const campaign=await generateCampaignStrategy(context,config,options);
  assert.equal(campaign.meta.status,'ready',JSON.stringify(campaign.meta));
  assert.equal(campaign.campaignThesis.statement,goal);
