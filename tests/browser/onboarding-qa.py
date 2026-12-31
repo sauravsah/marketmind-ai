@@ -1,3 +1,4 @@
+import shutil
 from playwright.sync_api import sync_playwright
 import subprocess, json, os
 from pathlib import Path
@@ -16,7 +17,7 @@ export const describeEmailActionError=code=>({title:'That verification link did 
 srv=subprocess.Popen(['node','server.mjs'],cwd=P,env={**os.environ,'PORT':'4187'},stdout=subprocess.DEVNULL)
 try:
  with sync_playwright() as p:
-  b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+  b=p.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium'),args=['--no-sandbox'])
   for width in [320,390,1280]:
    page=b.new_page(viewport={'width':width,'height':900},reduced_motion='reduce');errors=[];calls=[]
    page.on('pageerror',lambda e:errors.append(str(e)))
@@ -30,7 +31,7 @@ try:
    page.get_by_text('Welcome to MarketMind.',exact=True).wait_for(timeout=8000)
    page.screenshot(path=f'{OUT}/choice-{width}.png')
    # 2. Questions path.
-   page.get_by_role('button',name='Set up my brand',exact=False).click()
+   page.locator('[data-onboarding-action="choice-questions"]').click()
    page.locator('#onboarding-brand').fill('Stride QA')
    page.get_by_role('button',name='Consumer app',exact=True).click()
    page.get_by_role('button',name='Next',exact=True).click()
@@ -44,7 +45,7 @@ try:
    page.screenshot(path=f'{OUT}/q5-starters-{width}.png')
    page.get_by_role('button',name='How do I get gen z students in indian metros to try Stride QA?',exact=True).click()
    page.get_by_role('button',name='Review',exact=True).click()
-   page.get_by_text('Stride QA is ready.',exact=True).wait_for()
+   page.get_by_text('Review your setup.',exact=True).wait_for()
    page.screenshot(path=f'{OUT}/summary-{width}.png')
    page.get_by_role('button',name='See my workspace',exact=True).click()
    # 3. Strategy form is prefilled; nothing saved as a strategy; no research started.
@@ -64,9 +65,9 @@ try:
    # 4. Record written: dashboard no longer auto-opens, but the card remains while empty.
    page.goto('http://localhost:4187/?qa_verified=1#dashboard');page.locator('h1').wait_for()
    assert page.locator('text=Welcome to MarketMind.').count()==0
-   page.get_by_text('Get set up your way.',exact=True).wait_for()
+   page.get_by_text('Start with a question.',exact=True).wait_for()
    # 5. Example workspace: gates, labels, leave.
-   page.get_by_role('button',name='Explore an example',exact=True).click()
+   page.locator('[data-onboarding-open="sample"]').click()
    page.get_by_text('SAMPLE WORKSPACE · FIXED EXAMPLE DATA · NOT LIVE RESEARCH',exact=True).wait_for()
    radar_chip=page.get_by_role('button',name='Radar',exact=True)
    assert radar_chip.get_attribute('aria-disabled')=='true'
@@ -94,7 +95,7 @@ try:
    # keyboard exit: Escape closes the overlay like the X button
    page.keyboard.press('Escape')
    assert page.locator('.onboarding-overlay').count()==0
-   page.get_by_role('button',name='Explore an example',exact=True).click()
+   page.locator('[data-onboarding-open="sample"]').click()
    page.get_by_text('SAMPLE WORKSPACE · FIXED EXAMPLE DATA · NOT LIVE RESEARCH',exact=True).wait_for()
    page.get_by_text('Leave example',exact=True).click()
    page.locator('h1').wait_for()

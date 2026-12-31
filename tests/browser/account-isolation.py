@@ -1,7 +1,8 @@
+import shutil
 from playwright.sync_api import sync_playwright
 from pathlib import Path
 import subprocess,os,json
-ROOT=str(Path(__file__).resolve().parents[2]);OUT='/downloads/marketmind-safety-evidence';os.makedirs(OUT,exist_ok=True)
+ROOT=str(Path(__file__).resolve().parents[2]);OUT='/tmp/marketmind-safety-evidence';os.makedirs(OUT,exist_ok=True)
 MOCK=r'''
 let callback;const clone=x=>JSON.parse(JSON.stringify(x));
 const users={A:{id:'A',uid:'A',email:'a@example.invalid',emailVerified:true},B:{id:'B',uid:'B',email:'b@example.invalid',emailVerified:true}};
@@ -20,12 +21,13 @@ const api={doc:(p,...s)=>({path:(p.path||'db')+'/'+s.join('/')}),collection:(p,.
 window.qa={switchUser:async name=>{current=users[name]||null;await callback(current?'SIGNED_IN':'SIGNED_OUT',current?{user:current}:null);},delayedSwitch:name=>{delayedOwner=name;window.qa.switchUser(name);},releaseRead:()=>releaseRead?.(),delayWrite:()=>delayWrites=true,releaseWrite:()=>releaseWrite?.(),cloud:()=>Object.fromEntries(docs)};
 export const authService={init:async()=>({configured:true,user:current,session:{user:current}}),getClient:async()=>({db:{},firestoreApi:api}),onAuthStateChange:async fn=>{callback=fn;return {data:{subscription:{unsubscribe(){}}}};},getIdToken:async()=>null,signOut:async()=>{await window.qa.switchUser(null);return {};}};
 export const emailActionParams=()=>new URLSearchParams(location.search);export const getRuntimeAccess=()=>null;
+export const describeEmailActionError=()=>({});
 export const authErrorMessage=e=>e.message;export const authenticatedFetch=(u,o)=>fetch(u,o);
 '''
 srv=subprocess.Popen(['node','server.mjs'],cwd=ROOT,env={**os.environ,'PORT':'4186'},stdout=subprocess.DEVNULL)
 try:
  with sync_playwright() as p:
-  b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+  b=p.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium'),args=['--no-sandbox'])
   result=[]
   for width in [320,390,1280]:
    page=b.new_page(viewport={'width':width,'height':900},reduced_motion='reduce');errors=[];calls=[]

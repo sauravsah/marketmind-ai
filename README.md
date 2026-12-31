@@ -74,10 +74,10 @@ Every provider-spending stream route (`/api/research|audience|opportunities|camp
 | Env | Effect |
 | --- | --- |
 | `BETA_ACCESS_MODE=invite-only` (default) | Only `BETA_ALLOWED_EMAILS` may generate. Empty or missing list denies everyone (fails closed). |
-| `BETA_ACCESS_MODE=public` | Any verified account may generate, capped per UTC day by `PUBLIC_DAILY_USER_LIMIT` (default 12) and `PUBLIC_DAILY_GLOBAL_LIMIT` (default 150). Allowlisted emails are never capped. |
-| `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` + `KV_REST_API_TOKEN`) | Durable counter for the public caps. **Required for public mode**: without it, a store outage, or a cap of 0, public generation returns 503 for non-allowlisted accounts. |
+| `BETA_ACCESS_MODE=public` | Any verified account may generate, capped per UTC day by `PUBLIC_DAILY_USER_LIMIT` (default 12) and `PUBLIC_DAILY_GLOBAL_LIMIT` (default 150). Allowlisted emails are capped when public access is enabled. |
+| `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` + `KV_REST_API_TOKEN`) | Durable counter for the public caps. **Required for public mode**: without it, a store outage, or a cap of 0, public generation returns 503 for everyone. |
 | `GENERATION_DISABLED=true` | Kill switch: pauses all generation, including allowlisted accounts. |
-| `PUBLIC_ALLOW_MEMORY_QUOTA=true` | Local single-process development only. Never on Vercel. |
+| `PUBLIC_GENERATION_ENABLED=true` | Explicit release approval for public generation. Default off; also requires positive caps, durable quota, and configured OpenAI-compatible AI and Serper search. |
 
 A run is counted only after its request body carries a strategy context, right before provider work starts. Each stage run (research, audience, radar, each campaign generation) counts as one. Refusals return `{ error, code }` with `403` (not allowlisted), `429` + `Retry-After` (daily limit), or `503` (paused or public mode not ready). The per-instance burst limiter (10 per minute, 50 per day per account) still applies to everyone. `GET /api/public-runtime-config` exposes only `{ mode, generationEnabled, dailyLimit }` so the sign-up page can describe the current access honestly.
 
@@ -109,11 +109,15 @@ npm run lint
 npm run build
 ```
 
-Then verify the preview flow with an allowlisted Firebase test account: signup, verification, workspace initialization, local migration, all five intelligence stages, feedback submission, sign-out, and password reset. Check that the browser console shows no Content-Security-Policy violations. Promote the preview only after unauthenticated, unverified, and verified API checks return the expected `401`, `403`, and successful responses.
+Check signup, verification, workspace initialization, migration, feedback, sign-out and password reset with a test account. On previews, test the fixed sample and draft recovery. Verify that live generation stays disabled.
 
-### Going public
+### Public launch
 
-1. Create a free Upstash Redis database (Vercel Marketplace → Upstash for Redis) and connect it to the project, so `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_*`) exist in Production.
-2. Set `PUBLIC_DAILY_USER_LIMIT` and `PUBLIC_DAILY_GLOBAL_LIMIT` to what you are willing to spend per day, and set a hard monthly budget on the AI and search provider accounts.
-3. Set `BETA_ACCESS_MODE=public` in Production and redeploy. Keep your own email in `BETA_ALLOWED_EMAILS` so you are never capped.
-4. If spend spikes, set `GENERATION_DISABLED=true` and redeploy.
+1. Keep `BETA_ACCESS_MODE=public` and `GENERATION_DISABLED=true` while testing. Confirm the public runtime config reports generation disabled.
+2. Verify durable Redis credentials and set per-account and global daily limits. Confirm the provider budgets and the exact endpoint accepted by `publicProvidersApproved`.
+3. Before enabling paid calls, obtain approval for a restricted live test. Use an isolated, non-preview test environment with fictional data and a verified test account. Check all four generation routes, evidence links, saved results, quota enforcement and provider failures.
+4. Only after acceptance and approval, enable public generation and clear the kill switch. To pause, set `GENERATION_DISABLED=true` and redeploy.
+
+### Local browser checks
+
+Install Python Playwright and Chrome or Chromium. Set `CHROME_BIN` to override browser detection. From the project root run `for file in tests/browser/*.py; do python "$file" || exit 1; done`. The checks use simulated accounts and local test data.

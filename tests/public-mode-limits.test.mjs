@@ -21,8 +21,20 @@ const projectId = 'public-mode-test';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwks = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'public-key', alg: 'RS256', use: 'sig' }] };
 const originalFetch = globalThis.fetch;
-globalThis.fetch = async (url) => {
+const approved = {BETA_ACCESS_MODE:'public',PUBLIC_GENERATION_ENABLED:'true',AI_API_KEY:'synthetic-ai',SEARCH_API_KEY:'synthetic-search'};
+const redis = {UPSTASH_REDIS_REST_URL:'https://quota.example.invalid',UPSTASH_REDIS_REST_TOKEN:'synthetic-quota'};
+const counters=new Map();
+function fakeDurableStore() {
+  return {...createMemoryQuotaStore(), durable:true};
+}
+globalThis.fetch = async (url,init) => {
   if (String(url).startsWith('https://www.googleapis.com/service_accounts/')) return Response.json(jwks);
+  if(String(url)==='https://quota.example.invalid/pipeline'){
+    const [[command,key,delta]]=JSON.parse(init?.body||'[]');
+    const value=(counters.get(key)||0)+(command==='DECRBY'?-1:1)*Number(delta);counters.set(key,value);
+    return Response.json([{result:value},{result:1}]);
+  }
+  if(String(url)==='https://google.serper.dev/search')return Response.json({organic:[]});
   throw new Error(`Unexpected network request: ${url}`);
 };
 test.after(() => { globalThis.fetch = originalFetch; });
@@ -62,7 +74,7 @@ test('public limits default to conservative caps and accept env overrides', () =
 
 test('public access summary never exposes the allowlist or store details', () => {
   const summary = publicAccessSummary({ BETA_ACCESS_MODE: 'public', BETA_ALLOWED_EMAILS: 'owner@example.com', UPSTASH_REDIS_REST_TOKEN: 'secret-token', PUBLIC_DAILY_USER_LIMIT: '5' });
-  assert.deepEqual(summary, { mode: 'public', generationEnabled: true, dailyLimit: 5 });
+  assert.deepEqual(summary, { mode: 'public', generationEnabled: false, dailyLimit: 5 });
   assert.doesNotMatch(JSON.stringify(summary), /owner@|secret-token/);
   assert.deepEqual(publicAccessSummary({}), { mode: 'invite-only', generationEnabled: true });
 });
@@ -73,19 +85,23 @@ test('kill switch blocks everyone, including allowlisted accounts', () => {
   assert.equal(decision.status, 503);
 });
 
-test('allowlisted accounts are never metered by the public caps', async () => {
-  const store = createMemoryQuotaStore();
-  const env = { BETA_ACCESS_MODE: 'public', BETA_ALLOWED_EMAILS: 'owner@example.com', PUBLIC_DAILY_USER_LIMIT: '1', PUBLIC_DAILY_GLOBAL_LIMIT: '1' };
-  for (let index = 0; index < 5; index += 1) {
-    const decision = await decideGenerationAccess({ email: 'Owner@Example.com', uidKey: 'owner', env, store });
-    assert.equal(decision.allowed, true);
-    assert.equal(decision.counted, false);
+test('public generation requires explicit approval, exact provider and durable caps even for allowlisted users', async () => {
+  const store = fakeDurableStore(), email='owner@example.com';
+  const limits={PUBLIC_DAILY_USER_LIMIT:'1',PUBLIC_DAILY_GLOBAL_LIMIT:'1',BETA_ALLOWED_EMAILS:email};
+  for(const env of [{BETA_ACCESS_MODE:'public'}, {...approved,AI_API_KEY:''},{...approved,AI_PROVIDER:'gemini-native'},{...approved,AI_BASE_URL:'https://different.example.invalid/v1'}]) {
+    assert.equal(checkGenerationAccess({email,env:{...limits,...env},store}).code,'public-not-enabled');
   }
+  assert.equal(checkGenerationAccess({email,env:{...approved,...limits,PUBLIC_ALLOW_MEMORY_QUOTA:'true'},store:createMemoryQuotaStore()}).code,'quota-store-missing');
+  const env={...approved,...limits};
+  assert.equal((await decideGenerationAccess({email,uidKey:'owner',env,store})).allowed,true);
+  assert.equal((await decideGenerationAccess({email,uidKey:'owner',env,store})).code,'daily-user-limit');
+  assert.equal(publicAccessSummary({...approved,...redis}).generationEnabled,true);
+  assert.equal(publicAccessSummary({...approved,...redis,PUBLIC_DAILY_GLOBAL_LIMIT:'0'}).generationEnabled,false);
 });
 
 test('public users get exactly the per-user daily limit, then a 429 until UTC midnight', async () => {
-  const store = createMemoryQuotaStore();
-  const env = { BETA_ACCESS_MODE: 'public', PUBLIC_ALLOW_MEMORY_QUOTA: 'true', PUBLIC_DAILY_USER_LIMIT: '3', PUBLIC_DAILY_GLOBAL_LIMIT: '100' };
+  const store = fakeDurableStore();
+  const env = { ...approved, PUBLIC_DAILY_USER_LIMIT: '3', PUBLIC_DAILY_GLOBAL_LIMIT: '100' };
   const now = Date.parse('2026-12-16T22:00:00.000Z');
   for (let index = 0; index < 3; index += 1) assert.equal((await decideGenerationAccess({ email: 'a@example.com', uidKey: 'a', env, store, now })).allowed, true);
   const blocked = await decideGenerationAccess({ email: 'a@example.com', uidKey: 'a', env, store, now });
@@ -99,8 +115,8 @@ test('public users get exactly the per-user daily limit, then a 429 until UTC mi
 });
 
 test('the global cap stops all public users and does not burn their personal allowance', async () => {
-  const store = createMemoryQuotaStore();
-  const env = { BETA_ACCESS_MODE: 'public', PUBLIC_ALLOW_MEMORY_QUOTA: 'true', PUBLIC_DAILY_USER_LIMIT: '5', PUBLIC_DAILY_GLOBAL_LIMIT: '2' };
+  const store = fakeDurableStore();
+  const env = { ...approved, PUBLIC_DAILY_USER_LIMIT: '5', PUBLIC_DAILY_GLOBAL_LIMIT: '2' };
   assert.equal((await decideGenerationAccess({ email: 'a@example.com', uidKey: 'a', env, store })).allowed, true);
   assert.equal((await decideGenerationAccess({ email: 'b@example.com', uidKey: 'b', env, store })).allowed, true);
   const blocked = await decideGenerationAccess({ email: 'c@example.com', uidKey: 'c', env, store });
@@ -110,7 +126,7 @@ test('the global cap stops all public users and does not burn their personal all
 
 test('a zero cap closes public generation', () => {
   const store = createMemoryQuotaStore();
-  const decision = checkGenerationAccess({ email: 'a@example.com', env: { BETA_ACCESS_MODE: 'public', PUBLIC_DAILY_GLOBAL_LIMIT: '0', PUBLIC_ALLOW_MEMORY_QUOTA: 'true' }, store });
+  const decision = checkGenerationAccess({ email: 'a@example.com', env: { ...approved, PUBLIC_DAILY_GLOBAL_LIMIT: '0' }, store });
   assert.equal(decision.allowed, false);
   assert.equal(decision.code, 'public-closed');
 });
@@ -152,7 +168,7 @@ test('secondsUntilUtcMidnight counts to the next UTC day', () => {
 
 test('worker: public mode meters strangers end to end and answers with Retry-After', async () => {
   resetAll();
-  const env = { BETA_ACCESS_MODE: 'public', PUBLIC_ALLOW_MEMORY_QUOTA: 'true', PUBLIC_DAILY_USER_LIMIT: '2', PUBLIC_DAILY_GLOBAL_LIMIT: '50' };
+  const env = { ...approved, ...redis, PUBLIC_DAILY_USER_LIMIT: '2', PUBLIC_DAILY_GLOBAL_LIMIT: '50' };
   // A request with no strategy context is rejected before it is counted.
   const invalid = await streamCall('meter-user', 'meter@example.com', env, '{}');
   assert.equal(invalid.status, 400);
@@ -188,4 +204,23 @@ test('worker: feedback and access-request routes are rate limited per account', 
   const request = () => handleWorkerRequest(new Request('https://test.invalid/api/access-request', { method: 'POST', headers: { Authorization: `Bearer ${token('ar-user', 'ar@example.com')}` } }), env);
   for (let index = 0; index < 5; index += 1) assert.equal((await request()).status, 201);
   assert.equal((await request()).status, 429);
+});
+
+test('deployment previews stay non-spending before counters even with activation flags, provider config, and an allowlist', async () => {
+  for (const marker of [{VERCEL_ENV:'preview'},{VERCEL_TARGET_ENV:'preview'}]) {
+    for (const mode of ['public','invite-only']) {
+      const env={...approved,...redis,...marker,BETA_ACCESS_MODE:mode,BETA_ALLOWED_EMAILS:'preview@example.com',PREVIEW_GENERATION_ENABLED:'true'};
+      assert.equal(publicAccessSummary(env).generationEnabled,false);
+      assert.equal(checkGenerationAccess({email:'preview@example.com',env}).code,'preview-generation-disabled');
+      const result=await streamCall('preview-user','preview@example.com',env,'{"context":{"strategy":{"idea":"test"}}}');
+      assert.equal(result.status,503);
+      assert.equal((await result.json()).code,'preview-generation-disabled');
+    }
+  }
+});
+
+test('production invite-only decisions are unchanged by the preview lock', () => {
+  const env={VERCEL_ENV:'production',VERCEL_TARGET_ENV:'production',BETA_ALLOWED_EMAILS:'owner@example.com'};
+  assert.equal(publicAccessSummary(env).generationEnabled,true);
+  assert.deepEqual(checkGenerationAccess({email:'owner@example.com',env}),{allowed:true,metered:false,reason:'allowlisted'});
 });

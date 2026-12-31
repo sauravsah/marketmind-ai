@@ -32,5 +32,8 @@ export function isPublicStaticPath(pathname = '') {
   const clean = String(pathname || '').replace(/^\/+/, '');
   if (!clean || clean.split('/').some((segment) => !segment || segment.startsWith('.') || segment === '..')) return false;
   if (STATIC_FILES.includes(clean)) return true;
+  // These two pure helpers are also imported by the browser evidence review.
+  if (clean === 'js/services/claim-consistency.js' || clean === 'js/prompts/budget.js') return true;
+  if (/^js\/(services|prompts)\//i.test(clean)) return false;
   return /^js\/[a-z0-9/_-]+\.js$/i.test(clean);
 }

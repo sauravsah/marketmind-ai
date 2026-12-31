@@ -54,15 +54,15 @@ test('missing or empty allowlist fails closed', async () => {
   }
 });
 
-test('public mode without a durable usage store fails closed for strangers', async () => {
-  const response = await call('anyone@example.com', { BETA_ACCESS_MODE: 'public' });
-  assert.equal(response.status, 503);
-  assert.equal(JSON.parse(await response.text()).code, 'quota-store-missing');
+test('public mode without explicit release approval fails closed', async () => {
+  const response=await call('anyone@example.com',{BETA_ACCESS_MODE:'public'});
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).code,'public-not-enabled');
 });
-
-test('public mode with an explicit memory-quota opt-in opens the gate without an allowlist', async () => {
-  const response = await call('anyone@example.com', { BETA_ACCESS_MODE: 'public', PUBLIC_ALLOW_MEMORY_QUOTA: 'true' });
-  assert.equal(response.status, 400);
+test('public mode cannot use an in-memory quota override after explicit approval', async () => {
+  const response=await call('anyone@example.com',{BETA_ACCESS_MODE:'public',PUBLIC_GENERATION_ENABLED:'true',AI_API_KEY:'synthetic-ai',SEARCH_API_KEY:'synthetic-search',PUBLIC_ALLOW_MEMORY_QUOTA:'true'});
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).code,'quota-store-missing');
 });
 
 test('denied users do not consume rate-limit budget', async () => {

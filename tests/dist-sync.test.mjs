@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { STATIC_FILES } from '../server/static-files.mjs';
+import { STATIC_FILES, isPublicStaticPath } from '../server/static-files.mjs';
 
 // dist/ is committed for hosts that deploy it as-is. It must be a fresh build
 // of the source: run `npm run build` after changing any public file or js/.
@@ -24,6 +24,10 @@ test('committed dist/ matches the source (run npm run build)', async () => {
   }
   for (const file of await files('js')) {
     const built = await readFile(join('dist', file)).catch(() => null);
+    if (!isPublicStaticPath(file)) {
+      assert.equal(built, null, file);
+      continue;
+    }
     if (!built || !(await readFile(file)).equals(built)) stale.push(file);
   }
   for (const file of await files('dist/js')) {

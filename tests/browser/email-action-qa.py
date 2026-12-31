@@ -1,9 +1,10 @@
 # Email-action handling QA: runs the REAL js/auth.js + js/app.js against stubbed
 # Firebase SDK modules, covering every action-link state. Local only; no network
 # calls leave the machine except localhost (all external hosts are intercepted).
+import shutil
 from playwright.sync_api import sync_playwright
 import subprocess, os, json, sys
-P='/downloads/marketmind'; OUT='/tmp/marketmind-email-qa'; os.makedirs(OUT,exist_ok=True)
+P=os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')); OUT='/tmp/marketmind-email-qa'; os.makedirs(OUT,exist_ok=True)
 CONFIG=json.dumps({"firebase":{"apiKey":"qa","authDomain":"qa-project.firebaseapp.com","projectId":"qa","storageBucket":"","messagingSenderId":"","appId":"qa"}})
 APP_STUB="export const getApps=()=>[];export const getApp=()=>({options:{}});export const initializeApp=(c)=>({options:c});"
 AUTH_STUB='''
@@ -29,7 +30,7 @@ checks={}
 srv=subprocess.Popen(['node','server.mjs'],cwd=P,env={**os.environ,'PORT':'4188'},stdout=subprocess.DEVNULL)
 try:
  with sync_playwright() as p:
-  b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+  b=p.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium'),args=['--no-sandbox'])
   page=b.new_page(viewport={'width':390,'height':900},reduced_motion='reduce')
   errors=[];forwarded=[];external=[]
   page.on('pageerror',lambda e:errors.append(str(e)))

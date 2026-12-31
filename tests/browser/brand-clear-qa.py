@@ -1,3 +1,4 @@
+import shutil
 from playwright.sync_api import sync_playwright
 import subprocess,json,os
 from pathlib import Path
@@ -32,7 +33,7 @@ seed="if(!localStorage.getItem('qa.mock-cloud'))localStorage.setItem('qa.mock-cl
 srv=subprocess.Popen(['node','server.mjs'],cwd=P,env={**os.environ,'PORT':'4193'},stdout=subprocess.DEVNULL)
 try:
  with sync_playwright() as p:
-  b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+  b=p.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium'),args=['--no-sandbox'])
   for width in [1280,390]:
    page=b.new_page(viewport={'width':width,'height':900},reduced_motion='reduce'); calls=[];errors=[]
    page.on('pageerror',lambda e:errors.append(str(e)))

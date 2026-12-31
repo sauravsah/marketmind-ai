@@ -67,8 +67,8 @@ function heroMarkup(icon) {
     <div class="v4-hero-copy">
       <div class="v4-news"><span>New</span>Marketing intelligence, evidence first</div>
       <h1 class="v4-title"><span class="v4-w">Know</span> <span class="v4-w">what’s</span> <span class="v4-w">changing.</span><br><span class="v4-grad"><span class="v4-w">Decide</span> <span class="v4-w">what’s</span> <span class="v4-w">next.</span></span></h1>
-      <p class="v4-sub">Sourced signals, audience truth and ranked openings in one place.</p>
-      <div class="v4-actions"><button class="button v4-btn-dark" type="button" data-route="sign-up" data-magnetic>Start free ${icon('arrow', 16)}</button><button class="button v4-btn-light" type="button" data-scroll-to="how-it-works">See it run</button></div>
+      <p class="v4-sub">See how public evidence becomes a strategy hypothesis worth testing. This sample does not run live AI.</p>
+      <div class="v4-actions"><button class="button v4-btn-dark" type="button" data-scroll-to="sample-strategy" data-magnetic>Try a sample strategy ${icon('arrow', 16)}</button><button class="button v4-btn-light" type="button" data-route="sign-up">Create a workspace</button></div>
     </div>
     <div class="v4-orb-wrap" aria-hidden="true">
       <div class="v4-orb-fallback"></div>
@@ -86,7 +86,7 @@ function heroMarkup(icon) {
       <div class="v4-table-wrap" data-v4-table-wrap>${v4TableMarkup(0)}</div>
       <aside class="v4-agent">
         <div class="v4-bubble">${esc(SAMPLE_BRIEF.question)}</div>
-        <div class="v4-thought"><span class="v4-spin"></span>Working through stage <b data-v4-stage-num>1</b> of 5</div>
+        <div class="v4-thought"><span class="v4-spin"></span>Example stage <b data-v4-stage-num>1</b> of 5</div>
         <p class="v4-agent-line" data-v4-agent>${esc(V4_TABS[0].agent)}</p>
         <button type="button" class="v4-next" data-v4-next-btn><span class="v4-next-icon"></span><span><strong data-v4-next>${esc(V4_TABS[0].next)}</strong><small>Next step</small></span><em aria-hidden="true">→</em></button>
         <div class="v4-reply" data-v4-reply hidden></div>
@@ -95,6 +95,38 @@ function heroMarkup(icon) {
     </div>
   </div>
 </section>`;
+}
+
+function publicSampleStrategyMarkup() {
+  return `<section class="v4-fixed-demo" id="sample-strategy" aria-labelledby="sample-strategy-title">
+    <div class="v4-fixed-demo-title">
+      <span class="v4-pill">Fixed public sample · no live generation</span>
+      <h2 class="v4-h2" id="sample-strategy-title">From survey evidence to a testable strategy</h2>
+      <p>For a fictional trekking-footwear brand: what would help beginners shortlist their first pair?</p>
+    </div>
+    <div class="v4-fixed-demo-grid">
+      <article class="v4-ev-card">
+        <h3>Observed in the survey sample</h3>
+        <p>Indiahikes reported that 105 of 199 trekkers surveyed used Decathlon shoes. Its two most common price bands were ₹6,000–8,000 (25.63%) and ₹4,000–6,000 (23.62%).</p>
+        <p>These sample figures do not establish market share or demand.</p>
+        <a href="https://indiahikes.com/blog/best-trekking-shoes-india-2025">Read the Indiahikes survey</a>
+      </article>
+      <article class="v4-ev-card">
+        <h3>Hypothesis, not a finding</h3>
+        <p>A beginner’s terrain-first comparison for ₹4,000–8,000 shoes might help people shortlist faster than a price-only list.</p>
+        <p>Use grip, fit and water resistance as comparison criteria. They come from the buying guide, not the survey results.</p>
+        <a href="https://indiahikes.com/blog/choosing-trekking-shoes">Read the separate buying guide</a>
+      </article>
+    </div>
+    <details class="v4-fixed-demo-plan">
+      <summary>Show the test plan</summary>
+      <div class="v4-fixed-demo-reveal">
+        <p>Ask beginners about their last shoe purchase and intended terrain before showing either guide. Then let different participants use each version.</p>
+        <p>Compare time to shortlist and whether participants can explain their choice. If the terrain-first version doesn’t help, revise it rather than treating it as a proven direction.</p>
+      </div>
+    </details>
+    <p class="v4-fixed-demo-note">No account required. This sample does not run AI, search, collect answers, or offer payments. Live generation and paid actions are not available in this sample.</p>
+  </section>`;
 }
 
 function sourcesMarkup() {
@@ -167,9 +199,9 @@ function evidenceV4Markup() {
 }
 
 function ctaMarkup(icon) {
-  return `<section class="v4-cta" aria-labelledby="v4-cta-title"><div class="v4-cta-stage" data-reveal><div class="v4-cta-orb-wrap" aria-hidden="true"><div class="v4-cta-orb"></div><canvas class="v4-orb v4-cta-canvas" data-v4-orb2></canvas></div><h2 id="v4-cta-title">Bring the question.<br><span class="v4-grad">Leave with direction.</span></h2><button class="button v4-btn-dark" type="button" data-route="sign-up" data-magnetic>Create your workspace ${icon('arrow', 16)}</button></div></section>`;
+  return `<section class="v4-cta" aria-labelledby="v4-cta-title"><div class="v4-cta-stage" data-reveal><div class="v4-cta-orb-wrap" aria-hidden="true"><div class="v4-cta-orb"></div><canvas class="v4-orb v4-cta-canvas" data-v4-orb2></canvas></div><h2 id="v4-cta-title">Bring the question.<br><span class="v4-grad">Leave with direction.</span></h2><button class="button v4-btn-dark" type="button" data-scroll-to="sample-strategy" data-magnetic>Explore the sample ${icon('arrow', 16)}</button></div></section>`;
 }
 
 export function landingV4Body(icon) {
-  return `<div class="lx-glow" aria-hidden="true"></div>${heroMarkup(icon)}${sourcesMarkup()}${manifestoMarkup()}${featuresMarkup()}${evidenceV4Markup()}${ctaMarkup(icon)}`;
+  return `<div class="lx-glow" aria-hidden="true"></div>${heroMarkup(icon)}${publicSampleStrategyMarkup()}${sourcesMarkup()}${manifestoMarkup()}${featuresMarkup()}${evidenceV4Markup()}${ctaMarkup(icon)}`;
 }
