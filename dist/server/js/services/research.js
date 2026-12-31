@@ -250,11 +250,24 @@ function sourceOnlyOutput(sources, depth, queryCount, providerStatus, aiStatus, 
   return output;
 }
 
+export function compactQueries(context) {
+  const {idea,market,category,audience,competitors} = baseContext(context);
+  const topic = category === 'the category' ? idea.slice(0,100) : category.slice(0,70);
+  const audienceTerms = audience.slice(0,60);
+  const region = market.slice(0,45);
+  return [
+    ['Audience behavior','audience',[audienceTerms,region,topic,'survey respondents reported preferences']],
+    ['Purchase barriers','audience',[audienceTerms,topic,region,'interviews challenges adoption study']],
+    ['Market context','industry',[region,topic,competitors.slice(0,2).join(' ').slice(0,45),idea.slice(0,90)]]
+  ].map(([angle,sourceType,parts],i)=>({id:'query-'+(i+1),angle,sourceType,
+    query:compactQuery(parts).slice(0,350),market:region,maxResults:5}));
+}
+
 export async function researchMarket(context, configs = {}, options = {}) {
   const depth = context?.strategy?.researchDepth || 'balanced';
   const onStage = options.onStage || (() => {});
   onStage({ id: 'understanding', label: 'Understanding strategy' });
-  const queries = buildResearchQueries(context, depth);
+  const queries = configs.search?.compact ? compactQueries(context) : buildResearchQueries(context, depth);
   onStage({ id: 'queries', label: 'Building research queries', queryCount: queries.length });
   if (!configs.search?.apiKey) return emptyWithWarning('Live market research is temporarily unavailable. Try again shortly.', depth, 'not-configured', queries.length);
 
@@ -293,7 +306,7 @@ export async function researchMarket(context, configs = {}, options = {}) {
   const output = validateResearchOutput(synthesis.candidate, sources, synthesis.evidenceContract);
   const usedSourceIds = new Set(allSignals(output).flatMap((signal) => signal.sourceIds));
   output.meta = { ...output.meta, researchedAt: new Date().toISOString(), depth, queryCount: queries.length, sourcesReviewed: sources.length, sourcesUsed: usedSourceIds.size, providerStatus: 'verified', aiStatus: synthesis.status, providerCalls: callStats, searchCalls, warnings: [], failures: searchResult.failures };
-  if (synthesis.scope === 'market-signals-only') output.meta.synthesisScope = synthesis.scope;
+  if (synthesis.scope) output.meta.synthesisScope = synthesis.scope;
   applyResearchConsistency(output, sources, options.now instanceof Date ? options.now : new Date(), { market: context?.strategy?.market });
   output.sources = sources;
   onStage({ id: 'complete', label: output.evidenceAudit ? 'Evidence excerpts prepared' : 'Research ready', signals: allSignals(output).length });
@@ -310,7 +323,7 @@ class SerperSearchProvider {
 class TavilySearchProvider {
   constructor(config, options = {}) { this.config = config; this.fetchImpl = options.fetchImpl || fetch; this.timeoutMs = options.timeoutMs || 20000; }
   async search(query) {
-    return requestJson('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: this.config.apiKey, query: query.query, max_results: query.maxResults || 7, search_depth: this.config.depth === 'deep' ? 'advanced' : 'basic', include_answer: false }) }, this.fetchImpl, this.timeoutMs).then((payload) => (payload?.results || []).map((item) => ({ ...item, sourceType: query.sourceType, query: query.query })));
+    return requestJson('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.config.apiKey }, body: JSON.stringify({ query: query.query, max_results: query.maxResults || 7, search_depth: this.config.depth === 'deep' ? 'advanced' : 'basic', include_answer: false }) }, this.fetchImpl, this.timeoutMs).then((payload) => (payload?.results || []).map((item) => ({ ...item, sourceType: query.sourceType, query: query.query })));
   }
 }
 

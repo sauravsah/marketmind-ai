@@ -1,3 +1,4 @@
+import { compactResearchNeedsAudienceEvidence } from '../js/research-readiness.js';
 import { researchMarket } from '../js/services/research.js';
 import { analyzeAudience } from '../js/services/audience.js';
 import { identifyOpportunities } from '../js/services/opportunity.js';
@@ -208,6 +209,11 @@ async function handleStream(request, path, env) {
     return jsonResponse({ error: 'Request is missing the strategy context.', requestId }, 400, requestId);
   }
 
+  const research = payload.context.research;
+  if (path !== '/api/research/stream' && research?.meta?.synthesisScope === 'compact-research' &&
+      compactResearchNeedsAudienceEvidence(research)) {
+    return jsonResponse({error:'Research needs a cited audience behavior before further analysis.',code:'research-needs-review',requestId},422,requestId);
+  }
   if (access.metered) {
     const quota = await consumeGenerationQuota({ email: auth.user?.email, uidKey: user, env });
     if (!quota.allowed) {

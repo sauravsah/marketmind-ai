@@ -14,6 +14,14 @@ export function researchSourceOnly(research) {
       research?.evidenceAudit?.acceptedSignalCount === 0));
 }
 export function compactResearchNeedsAudienceEvidence(research) {
+  if (research?.meta?.synthesisScope === 'compact-research') {
+    const packet = research.evidenceAudit?.packet;
+    return !Array.isArray(packet) || !Array.isArray(research.audienceSignals) ||
+      !research.audienceSignals.some(item => Array.isArray(item?.evidence) &&
+        item.evidence.some(ref => normalizeEvidenceText(ref?.quote) && packet.some(source =>
+          source?.role === 'reported-behavior-context' && source.id === ref.sourceId &&
+          Array.isArray(source.evidenceSpans) && source.evidenceSpans.includes(normalizeEvidenceText(ref.quote)))));
+  }
   return research?.meta?.synthesisScope === 'market-signals-only' &&
     !(research?.evidenceAudit?.packet || []).some(source => source?.role === 'reported-behavior-context');
 }
@@ -26,6 +34,9 @@ export function researchReadinessIssues(research) {
   const issues = uniqueFlags.map(flag => ({ field: flag.field || 'research', reason: flag.reason || 'claim-consistency', detail: flag.detail || '' }));
   if (researchSourceOnly(research) && !research.evidenceAudit) issues.push({ field: 'research', reason: 'synthesis-unavailable', detail: 'Sources were saved, but AI synthesis did not produce usable signals.' });
   if (research.evidenceAudit && !research.evidenceAudit.acceptedSignalCount) issues.push({ field: 'research', reason: 'insufficient-packet-evidence', detail: 'No candidate met the packet provenance contract; review the sources.' });
+  if (research.meta?.synthesisScope === 'compact-research' && compactResearchNeedsAudienceEvidence(research)) {
+    issues.push({field:'audienceSignals',reason:'missing-audience-evidence',detail:'Review the sources. This draft lacks a cited audience behavior needed for further analysis.'});
+  }
   const inspect = (field, text) => {
     if (REDACTED_FIGURE.test(String(text || ''))) issues.push({ field, reason: 'redacted-numeric-placeholder', detail: 'A redacted number is not a usable factual figure.' });
   };

@@ -233,3 +233,19 @@ test('public generation stops on invalid Redis counts or missing expiry confirma
     assert.equal(decision.code,'quota-store-unavailable');
   }
 });
+
+test('insufficient compact research stops downstream routes before daily quota is consumed', async () => {
+  resetAll();
+  const before = [...counters.entries()];
+  const context = {research:{meta:{synthesisScope:'compact-research'},audienceSignals:[]}};
+  for (const stage of ['audience','opportunities','campaign']) {
+    const request = new Request('https://test.invalid/api/'+stage+'/stream', {
+      method:'POST', headers:{Authorization:'Bearer '+token('coffee-test','qa@example.invalid')},
+      body:JSON.stringify({context}),
+    });
+    const result = await handleWorkerRequest(request,{FIREBASE_PROJECT_ID:projectId,...approved,...redis});
+    assert.equal(result.status,422);
+    assert.equal((await result.json()).code,'research-needs-review');
+  }
+  assert.deepEqual([...counters.entries()],before);
+});

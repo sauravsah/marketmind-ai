@@ -65,10 +65,10 @@ function heroMarkup(icon, access) {
     <canvas class="v4-dots" data-v4-dots aria-hidden="true"></canvas>
     <div class="v4-mesh" aria-hidden="true"><i class="m1"></i><i class="m2"></i><i class="m3"></i><i class="m4"></i></div>
     <div class="v4-hero-copy">
-      <div class="v4-news">${access?.generationEnabled === false ? '<span>Preview</span>Live AI is paused. Explore the sample or save a brief.' : '<span>New</span>Marketing intelligence, evidence first'}</div>
+      <div class="v4-news">${access?.generationEnabled === false ? '<span>Preview</span>Live AI is paused. Explore the sample or save a brief.' : access?.compact ? '<span>Beta</span>Live research · Limited daily runs' : '<span>New</span>Marketing intelligence, evidence first'}</div>
       <h1 class="v4-title"><span class="v4-w">Know</span> <span class="v4-w">what’s</span> <span class="v4-w">changing.</span><br><span class="v4-grad"><span class="v4-w">Decide</span> <span class="v4-w">what’s</span> <span class="v4-w">next.</span></span></h1>
       <p class="v4-sub">See how public evidence becomes a strategy hypothesis worth testing. This sample does not run live AI.</p>
-      <div class="v4-actions"><button class="button v4-btn-dark" type="button" data-scroll-to="sample-strategy" data-magnetic>Try a sample strategy ${icon('arrow', 16)}</button><button class="button v4-btn-light" type="button" data-route="sign-up">Create a workspace</button></div>
+      <div class="v4-actions"><button class="button v4-btn-dark" type="button" data-scroll-to="sample-strategy" data-magnetic>Try a sample strategy ${icon('arrow', 16)}</button><button class="button v4-btn-light" type="button" data-route="sign-up">${access?.compact && access?.generationEnabled ? 'Start live research' : 'Create a workspace'}</button></div>
     </div>
     <div class="v4-orb-wrap" aria-hidden="true">
       <div class="v4-orb-fallback"></div>

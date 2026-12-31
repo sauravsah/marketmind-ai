@@ -41,6 +41,10 @@ export function accessMode(env = {}) {
 }
 
 export function publicLimits(env = {}) {
+  if (envValue(env,'MM_FREE_PROFILE')) return {
+    perUser: Math.min(4, positiveInteger(env.PUBLIC_DAILY_USER_LIMIT,4)),
+    global: Math.min(8, positiveInteger(env.PUBLIC_DAILY_GLOBAL_LIMIT,8))
+  };
   return {
     perUser: positiveInteger(env?.PUBLIC_DAILY_USER_LIMIT, DEFAULT_PUBLIC_DAILY_USER_LIMIT),
     global: positiveInteger(env?.PUBLIC_DAILY_GLOBAL_LIMIT, DEFAULT_PUBLIC_DAILY_GLOBAL_LIMIT),
@@ -52,6 +56,13 @@ export function publicLimits(env = {}) {
 function publicProvidersApproved(env) {
   if (!truthy(env?.PUBLIC_GENERATION_ENABLED)) return false;
   const {ai,search}=getInternalProviderConfig(env);
+  if (envValue(env,'MM_FREE_PROFILE')) {
+    return envValue(env,'MM_FREE_PROFILE') === 'groq-tavily' &&
+      ai.endpoint === 'https://api.groq.com/openai/v1/chat/completions' &&
+      ai.apiKey.startsWith('gsk_') && search.apiKey.startsWith('tvly-') &&
+      search.provider === 'Tavily' && search.compact === true;
+  }
+  if (envValue(env,'VERCEL_ENV') === 'production' || envValue(env,'VERCEL_TARGET_ENV') === 'production') return false;
   if (!ai.apiKey || !ai.model || !search.apiKey || search.provider.toLowerCase()!=='serper' ||
       ai.provider.toLowerCase()!=='openai-compatible') return false;
   if (!ai.endpoint) return true; // the adapter's fixed OpenAI default endpoint
@@ -73,6 +84,7 @@ export function publicAccessSummary(env = {}) {
   const mode = accessMode(env);
   return {
     mode,
+    ...(envValue(env,'MM_FREE_PROFILE') ? {compact:true} : {}),
     generationEnabled: !isDeploymentPreview(env) && !truthy(env?.GENERATION_DISABLED) &&
       (mode!=='public'||(publicProvidersApproved(env)&&!!redisCredentials(env)&&publicLimits(env).perUser>0&&publicLimits(env).global>0)),
     ...(mode === 'public' ? { dailyLimit: publicLimits(env).perUser } : {}),
@@ -178,6 +190,7 @@ export function checkGenerationAccess({ email = '', env = {}, store } = {}) {
   }
   const allowlisted = decideBetaAccess({ email, mode: 'invite-only', allowlist: env?.BETA_ALLOWED_EMAILS }).allowed;
   if (accessMode(env) !== 'public') {
+    if (envValue(env,'MM_FREE_PROFILE')) return {allowed:false,status:503,code:'public-not-enabled',message:MESSAGES.publicUnavailable};
     return allowlisted ? { allowed: true, metered: false, reason: 'allowlisted' }
       : { allowed: false, status: 403, code: 'not-allowlisted', message: MESSAGES.notAllowlisted };
   }

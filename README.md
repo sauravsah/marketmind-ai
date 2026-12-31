@@ -77,9 +77,10 @@ Every provider-spending stream route (`/api/research|audience|opportunities|camp
 | `BETA_ACCESS_MODE=public` | Any verified account may generate, capped per UTC day by `PUBLIC_DAILY_USER_LIMIT` (default 12) and `PUBLIC_DAILY_GLOBAL_LIMIT` (default 150). Allowlisted emails are capped when public access is enabled. |
 | `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` + `KV_REST_API_TOKEN`) | Durable counter for the public caps. **Required for public mode**: without it, a store outage, or a cap of 0, public generation returns 503 for everyone. |
 | `GENERATION_DISABLED=true` | Kill switch: pauses all generation, including allowlisted accounts. |
-| `PUBLIC_GENERATION_ENABLED=true` | Explicit release approval for public generation. Default off; also requires positive caps, durable quota, and configured OpenAI-compatible AI and Serper search. |
+| `PUBLIC_GENERATION_ENABLED=true` | Explicit release approval for public generation. Default off. Requires positive caps, durable quota and configured providers. |
+| `MM_FREE_PROFILE=groq-tavily` | Required for public generation on Vercel production. Set sensitive server-only `MM_GROQ_KEY` and `MM_TAVILY_KEY`. Limits are at most four stages per account and eight sitewide per UTC day. Research uses three basic searches. Keep provider overages off. |
 
-A run is counted only after its request body carries a strategy context, right before provider work starts. Each stage run (research, audience, radar, each campaign generation) counts as one. Refusals return `{ error, code }` with `403` (not allowlisted), `429` + `Retry-After` (daily limit), or `503` (paused or public mode not ready). The per-instance burst limiter (10 per minute, 50 per day per account) still applies to everyone. `GET /api/public-runtime-config` exposes only `{ mode, generationEnabled, dailyLimit }` so the sign-up page can describe the current access honestly.
+A run is counted only after its request body carries a strategy context, right before provider work starts. Each stage run (research, audience, radar, each campaign generation) counts as one. Refusals return `{ error, code }` with `403` (not allowlisted), `429` + `Retry-After` (daily limit), or `503` (paused or public mode not ready). The per-instance burst limiter (10 per minute, 50 per day per account) still applies to everyone. `GET /api/public-runtime-config` exposes only `{ mode, generationEnabled, dailyLimit, compact? }` so the sign-up page can describe the current access honestly.
 
 ### Optional Firebase blocking function
 

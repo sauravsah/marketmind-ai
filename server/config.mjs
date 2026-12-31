@@ -23,6 +23,18 @@ export function getPublicRuntimeConfig(source = defaultEnvironment()) {
 // Provider credentials are intentionally read only on the server. Never import this
 // module from browser code or serialize its return value into a client response.
 export function getInternalProviderConfig(source = defaultEnvironment()) {
+  // Never fall back to another provider's credentials in the free profile.
+  if (environment('MM_FREE_PROFILE', source)) {
+    return {
+      ai: {
+        provider: 'OpenAI-compatible', endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+        model: 'openai/gpt-oss-120b', compactResearch: true, reasoningEffort: 'low',
+        promptTokenBudget: 7600, maxTokens: 2200, retryBudgetMs: 1,
+        apiKey: environment('MM_GROQ_KEY', source)
+      },
+      search: { provider: 'Tavily', compact: true, apiKey: environment('MM_TAVILY_KEY', source) }
+    };
+  }
   return {
     ai: {
       provider: environment('AI_PROVIDER', source) || environment('MARKETMIND_AI_PROVIDER', source) || 'OpenAI-compatible',
