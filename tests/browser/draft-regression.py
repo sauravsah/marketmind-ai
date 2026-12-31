@@ -1,3 +1,4 @@
+import shutil
 from playwright.sync_api import sync_playwright
 import subprocess, json, os
 from pathlib import Path
@@ -7,13 +8,14 @@ const user={id:'isolated-local-qa',uid:'isolated-local-qa',email:'qa@example.inv
 const read=()=>JSON.parse(localStorage.getItem('qa.mock-cloud')||'{}');
 const api={doc:(p,...s)=>({path:(p.path||'db')+'/'+s.join('/')}),collection:(p,...s)=>({path:(p.path||'db')+'/'+s.join('/')}),getDoc:async r=>({exists:()=>!!read()[r.path],data:()=>read()[r.path]}),getDocs:async r=>({docs:Object.entries(read()).filter(([k])=>k.startsWith(r.path+'/')).map(([,v])=>({data:()=>v}))}),setDoc:async(r,d)=>{if(localStorage.getItem('qa.fail-cloud'))throw Error('Simulated offline');const docs=read();docs[r.path]=d;localStorage.setItem('qa.mock-cloud',JSON.stringify(docs));}};
 export const authService={init:async()=>({configured:true,user,session:{user}}),getClient:async()=>({db:{},firestoreApi:api}),onAuthStateChange:async()=>({data:{subscription:{unsubscribe(){}}}}),getIdToken:async()=>null,signOut:async()=>({})};
-export const emailActionParams=()=>new URLSearchParams(location.search);export const getRuntimeAccess=()=>null;
+export const emailActionParams=()=>new URLSearchParams(location.search);export const getRuntimeAccess=()=>({mode:'public',generationEnabled:false});
+export const describeEmailActionError=()=>({});
 export const authErrorMessage=e=>e.message;export const authenticatedFetch=(i,o)=>fetch(i,o);
 '''
 srv=subprocess.Popen(['node','server.mjs'],cwd=P,env={**os.environ,'PORT':'4185'},stdout=subprocess.DEVNULL)
 try:
  with sync_playwright() as p:
-  b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+  b=p.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium'),args=['--no-sandbox'])
   for width in [320,390,1280]:
    page=b.new_page(viewport={'width':width,'height':900},reduced_motion='reduce'); errors=[];calls=[]
    page.on('pageerror',lambda e:errors.append(str(e)))
@@ -34,6 +36,8 @@ try:
    page.locator('#strategy-platform').select_option(label='LinkedIn')
    page.locator('#strategy-depth').select_option('deep')
    page.locator('#competitor-entry').fill('Acme, Other')
+   assert page.get_by_role('button',name='Research Market').is_disabled()
+   assert page.get_by_text('Live research and AI generation are paused.',exact=False).is_visible()
    page.get_by_role('button',name='Save for later',exact=True).click()
    page.wait_for_url('**/#dashboard');page.get_by_text('Draft saved to your workspace.',exact=True).wait_for()
    cloud=page.evaluate('JSON.parse(localStorage.getItem("qa.mock-cloud"))')
@@ -56,7 +60,7 @@ try:
    page.locator('#strategy-idea').fill('QA offline draft')
    page.get_by_role('button',name='Save for later',exact=True).click()
    page.wait_for_url('**/#dashboard');page.get_by_text('Draft saved on this device only.',exact=False).wait_for()
-   assert page.evaluate('JSON.parse(localStorage.getItem("marketmind.strategies"))[0].idea')=='QA offline draft'
+   assert page.evaluate('JSON.parse(localStorage.getItem("marketmind.account.isolated-local-qa.strategies"))[0].idea')=='QA offline draft'
    # A full storage+cloud failure must keep the populated form open.
    page.locator('[data-action="open-strategy"][data-id="'+draft['id']+'"]').click()
    page.locator('#strategy-idea').fill('QA both saves fail')

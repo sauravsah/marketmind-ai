@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STATIC_FILES } from '../server/static-files.mjs';
+import { STATIC_FILES, isPublicStaticPath } from '../server/static-files.mjs';
 
 // Builds dist/ from source.
 //   node scripts/build-worker.mjs                 static site + dist/server worker bundle
@@ -22,7 +22,13 @@ for (const file of STATIC_FILES) {
   if (!existsSync(source)) throw new Error(`Static file is missing: ${file}`);
   cpSync(source, join(dist, file));
 }
-cpSync(join(project, 'js'), join(dist, 'js'), { recursive: true });
+cpSync(join(project, 'js'), join(dist, 'js'), {
+  recursive: true,
+  filter(source) {
+    const path = relative(project, source).split(sep).join('/');
+    return !path.endsWith('.js') || isPublicStaticPath(path);
+  },
+});
 
 if (!staticOnly) {
   mkdirSync(join(dist, 'server'), { recursive: true });

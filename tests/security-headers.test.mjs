@@ -52,8 +52,8 @@ test('Vercel builds a static-only dist so server code is never public', async ()
 });
 
 test('static allowlist serves public files only', () => {
-  for (const ok of ['/index.html', '/privacy.html', '/404.html', '/js/app.js', '/js/client/context.js', '/js/boot/analytics.js']) assert.equal(isPublicStaticPath(ok), true, ok);
-  for (const blocked of ['/.env', '/.git/config', '/server/worker.mjs', '/functions/index.mjs', '/firebase/firestore.rules', '/tests/auth.test.mjs', '/package.json', '/js/../server.mjs', '/js/.hidden.js', '/README.md', '/dist/index.html']) assert.equal(isPublicStaticPath(blocked), false, blocked);
+  for (const ok of ['/index.html', '/privacy.html', '/404.html', '/js/app.js', '/js/prompts/budget.js', '/js/services/claim-consistency.js', '/js/client/context.js', '/js/boot/analytics.js']) assert.equal(isPublicStaticPath(ok), true, ok);
+  for (const blocked of ['/js/services/ai.js', '/js/services/research.js', '/js/prompts/audience.js', '/.env', '/.git/config', '/server/worker.mjs', '/functions/index.mjs', '/firebase/firestore.rules', '/tests/auth.test.mjs', '/package.json', '/js/../server.mjs', '/js/.hidden.js', '/README.md', '/dist/index.html']) assert.equal(isPublicStaticPath(blocked), false, blocked);
 });
 
 test('fonts are self-hosted: no Google Fonts in the CSP or any page', async () => {

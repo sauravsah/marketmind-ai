@@ -2,9 +2,10 @@
 # Verifies the dialog UX, confirmation rules, deletion ORDER (reauth -> strategy
 # docs -> workspace doc -> auth record), local cleanup, and the signed-out
 # confirmation. Localhost only; analytics and /api aborted.
+import shutil
 from playwright.sync_api import sync_playwright
 import subprocess, os, json, sys
-P='/downloads/marketmind'; OUT='/tmp/marketmind-delete-qa'; os.makedirs(OUT,exist_ok=True)
+P=os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')); OUT='/tmp/marketmind-delete-qa'; os.makedirs(OUT,exist_ok=True)
 CONFIG=json.dumps({"firebase":{"apiKey":"qa","authDomain":"qa-project.firebaseapp.com","projectId":"qa","storageBucket":"","messagingSenderId":"","appId":"qa"}})
 APP_STUB="export const getApps=()=>[];export const getApp=()=>({options:{}});export const initializeApp=(c)=>({options:c});"
 AUTH_STUB='''
@@ -45,7 +46,7 @@ checks={}
 srv=subprocess.Popen(['node','server.mjs'],cwd=P,env={**os.environ,'PORT':'4190'},stdout=subprocess.DEVNULL)
 try:
  with sync_playwright() as p:
-  b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+  b=p.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium'),args=['--no-sandbox'])
   page=b.new_page(viewport={'width':1280,'height':900},reduced_motion='reduce')
   errors=[];external=[]
   page.on('pageerror',lambda e:errors.append(str(e)))
@@ -55,7 +56,7 @@ try:
   page.route('**/firebasejs/**/firebase-auth.js',lambda r:r.fulfill(status=200,content_type='text/javascript',body=AUTH_STUB))
   page.route('**/firebasejs/**/firebase-firestore.js',lambda r:r.fulfill(status=200,content_type='text/javascript',body=FS_STUB))
   # Seed a local copy for this account so cleanup is observable.
-  page.goto('http://localhost:4190/#landing')
+  page.goto('http://localhost:4190/privacy.html')
   page.evaluate("localStorage.setItem('marketmind.account.qa-delete.strategies','[]');localStorage.setItem('marketmind.account.qa-delete.brand-profile','{}')")
   page.goto('http://localhost:4190/#workspace')
   page.get_by_role('heading',name='Set the context',exact=False).wait_for(timeout=10000)
