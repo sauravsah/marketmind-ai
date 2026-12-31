@@ -224,3 +224,12 @@ test('production invite-only decisions are unchanged by the preview lock', () =>
   assert.equal(publicAccessSummary(env).generationEnabled,true);
   assert.deepEqual(checkGenerationAccess({email:'owner@example.com',env}),{allowed:true,metered:false,reason:'allowlisted'});
 });
+
+test('public generation stops on invalid Redis counts or missing expiry confirmation', async () => {
+  for (const response of [[{result:null},{result:1}], [{result:0},{result:1}], [{result:1}], [{result:1},{error:'expired'}], [{result:1},{result:0}]]) {
+    const store = createRedisQuotaStore({url:'https://quota.example.invalid',token:'fixture'}, async () => Response.json(response));
+    const decision = await decideGenerationAccess({email:'qa@example.invalid',env:approved,store});
+    assert.equal(decision.status,503);
+    assert.equal(decision.code,'quota-store-unavailable');
+  }
+});

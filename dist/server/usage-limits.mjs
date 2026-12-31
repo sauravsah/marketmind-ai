@@ -132,8 +132,11 @@ export function createRedisQuotaStore({ url, token }, fetchImpl = globalThis.fet
         });
         if (!response.ok) throw Object.assign(new Error('Usage store rejected the request.'), { code: 'QUOTA_STORE_UNAVAILABLE' });
         const payload = await response.json();
-        const value = Number(Array.isArray(payload) ? payload[0]?.result : NaN);
-        if (!Number.isFinite(value)) throw Object.assign(new Error('Usage store returned an invalid counter.'), { code: 'QUOTA_STORE_UNAVAILABLE' });
+        const value = Array.isArray(payload) ? payload[0]?.result : undefined;
+        if (!Number.isSafeInteger(value) || value < (by > 0 ? 1 : 0) ||
+            payload[0]?.error || payload[1]?.error || payload[1]?.result !== 1) {
+          throw Object.assign(new Error('Usage store did not confirm the counter and expiry.'), { code: 'QUOTA_STORE_UNAVAILABLE' });
+        }
         return value;
       } finally {
         clearTimeout(timer);

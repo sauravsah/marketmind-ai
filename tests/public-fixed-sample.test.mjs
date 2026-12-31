@@ -37,3 +37,9 @@ test('sample heading stays in flow despite the later animated heading stylesheet
  assert.match(title,/font-size: clamp\(1\.625rem, 4vw, 3\.5rem\); line-height: 1\.12; overflow-wrap: anywhere;/);
  assert.match(styles,/\.v4-fixed-demo-title > p\s*\{\s*position: static; transform: none; margin: 0; line-height: 1\.55;/);
 });
+
+test('paused access appears before the landing signup action and clears when enabled', () => {
+  const paused = landingV4Body(() => '', {generationEnabled:false});
+  assert.match(paused.split('Create a workspace')[0], /Live AI is paused/);
+  assert.doesNotMatch(landingV4Body(() => '', {generationEnabled:true}), /Live AI is paused/);
+});
