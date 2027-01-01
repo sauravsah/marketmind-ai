@@ -377,14 +377,7 @@ export function mountV4(root, { reduced, finePointer, tier }) {
     const input = ask.querySelector('input');
     const text = input.value.trim();
     if (!text) { input.focus(); return; }
-    paused = true; schedule();
-    reply.hidden = false;
-    reply.innerHTML = '';
-    const q = document.createElement('div'); q.className = 'v4-bubble v4-bubble-sm'; q.textContent = text;
-    const a = document.createElement('p'); a.className = 'v4-reply-text';
-    a.textContent = 'This window plays a fixed example. Create a free workspace and I’ll research that for your own brand, with sources.';
-    const cta = document.createElement('button'); cta.type = 'button'; cta.className = 'button v4-btn-dark v4-reply-cta'; cta.dataset.route = 'sign-up'; cta.textContent = 'Start free →';
-    reply.append(q, a, cta);
+    root.dispatchEvent(new CustomEvent('brief-starter',{detail:text}));
     input.value = '';
   });
   if (windowEl) {
