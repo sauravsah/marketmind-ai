@@ -709,6 +709,7 @@ function attachMigrationEvents() {
 // This demo has no account, storage, generation or workspace side effects.
 function openPublicDemo(){
   const sample=createSampleSession();
+  let finished=false;
   const dialog=document.createElement('dialog');
   dialog.className='guided-demo';
   dialog.setAttribute('aria-label','Interactive sample campaign');
@@ -724,11 +725,18 @@ function openPublicDemo(){
     if(!button || button.disabled)return;
     const action=button.dataset.onboardingAction;
     if(action==='sample-leave'){dialog.close();return}
-    if(advanceSample(sample,action,button))paint();
+    if(advanceSample(sample,action,button)){
+      paint();
+      if(!finished && sample.stage===SAMPLE_STAGE_NAMES.length-1){
+        finished=true;
+        window.marketmindTrack?.('Demo completed');
+      }
+    }
   });
   document.body.append(dialog);
   paint();
   dialog.showModal();
+  window.marketmindTrack?.('Demo opened');
 }
 
 function advanceSample(sample,action,element){
@@ -1935,6 +1943,7 @@ async function startResearch() {
     if (streamError) throw new Error(streamError);
     if (!result) throw new Error('MarketMind received no research result.');
     state.strategy.research = appendResearchRun(state.strategy.research, result);
+    window.marketmindTrack?.('Research received');
     state.strategy.status = result.sources?.length && !researchSourceOnly(result) ? 'researched' : 'draft';
     persistStrategy(state.strategy);
     state.researchRun = null;
@@ -2202,6 +2211,7 @@ async function startCampaignStrategy(section = 'all') {
     if (streamError) throw new Error(streamError);
     if (!result) throw new Error('MarketMind received no Campaign Strategy result.');
     state.strategy.campaignStrategy = result;
+    if (result.meta?.status === 'ready') window.marketmindTrack?.('Campaign ready');
     state.strategy.status = result.meta?.status === 'ready' ? 'campaign-strategy-ready' : state.strategy.status;
     persistStrategy(state.strategy);
     state.campaignRun = null;
@@ -2639,6 +2649,7 @@ function attachGlobalEvents() {
       state.betaFeedback = { open: false, sending: false, error: null };
       render();
       showToast('Thanks — your beta feedback was sent.', 'success');
+      window.marketmindTrack?.('Feedback sent');
     } catch (error) {
       if (!storage.isCurrent(account)) return;
       state.betaFeedback = { ...state.betaFeedback, sending: false, error: isAbortError(error) ? 'Feedback was cancelled. Try again when ready.' : error.message || 'Feedback could not be sent. Try again shortly.' };

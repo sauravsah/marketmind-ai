@@ -270,6 +270,7 @@ export const authService = {
     const firebase = await getClient();
     if (!firebase) throw unavailableError();
     const { user } = await firebase.authApi.createUserWithEmailAndPassword(firebase.auth, email, password);
+    window.marketmindTrack?.('Account created');
     await firebase.authApi.sendEmailVerification(user, { url: `${window.location.origin}/#verify-email`, handleCodeInApp: false });
     return { data: { user: toUser(user), session: toSession(user) }, error: null };
   },
