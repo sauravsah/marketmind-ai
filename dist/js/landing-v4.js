@@ -68,7 +68,9 @@ function heroMarkup(icon, access) {
       <div class="v4-news">${access?.generationEnabled === false ? '<span>Preview</span>Live AI is paused. Explore the sample or save a brief.' : access?.compact ? '<span>Beta</span>Live research · Limited daily runs' : '<span>New</span>Marketing intelligence, evidence first'}</div>
       <h1 class="v4-title"><span class="v4-w">Know</span> <span class="v4-w">what’s</span> <span class="v4-w">changing.</span><br><span class="v4-grad"><span class="v4-w">Decide</span> <span class="v4-w">what’s</span> <span class="v4-w">next.</span></span></h1>
       <p class="v4-sub">${access?.compact && access?.generationEnabled ? 'Research your market, review what customers say, and turn the evidence into a campaign you can test.' : 'See how public evidence becomes a strategy hypothesis worth testing. This sample does not run live AI.'}</p>
-      <div class="v4-actions"><button class="button v4-btn-dark" type="button" data-scroll-to="sample-strategy" data-magnetic>Try a sample strategy ${icon('arrow', 16)}</button><button class="button v4-btn-light" type="button" data-route="sign-up">${access?.compact && access?.generationEnabled ? 'Start live research' : 'Create a workspace'}</button></div>
+      <div class="v4-actions"><button type="button" class="button v4-btn-dark" data-demo>Explore a campaign</button><button class="button v4-btn-light" type="button" data-route="sign-up">${access?.compact && access?.generationEnabled ? 'Start live research' : 'Create a workspace'}</button></div>
+      <div class="demo-links"><span>Interactive demo · No sign-up or AI runs</span><button type="button" data-scroll-to="pricing">See pricing</button></div>
+      <div class="sample-link"><button class="evidence-link" type="button" data-scroll-to="sample-strategy" data-magnetic>Try a sample strategy ${icon('arrow', 16)}</button></div>
       ${access?.compact && access?.generationEnabled && Number.isInteger(access.dailyLimit) ? `<p class="v4-limit-note"><small>Free public beta · No card required. Up to ${access.dailyLimit} runs per account each day, subject to shared capacity${access.sharedLimit ? ' ('+Number(access.sharedLimit)+' runs per day across the site)' : ''}. Each AI stage uses one run. Resets at 00:00 UTC. The sample is free.</small></p>` : ''}
     </div>
     <div class="v4-orb-wrap" aria-hidden="true">
@@ -200,9 +202,22 @@ function evidenceV4Markup() {
 }
 
 function ctaMarkup(icon) {
-  return `<section class="v4-cta" aria-labelledby="v4-cta-title"><div class="v4-cta-stage" data-reveal><div class="v4-cta-orb-wrap" aria-hidden="true"><div class="v4-cta-orb"></div><canvas class="v4-orb v4-cta-canvas" data-v4-orb2></canvas></div><h2 id="v4-cta-title">Bring the question.<br><span class="v4-grad">Leave with direction.</span></h2><button class="button v4-btn-dark" type="button" data-scroll-to="sample-strategy" data-magnetic>Explore the sample ${icon('arrow', 16)}</button></div></section>`;
+  return `<section class="v4-cta" aria-labelledby="v4-cta-title"><div class="v4-cta-stage" data-reveal><div class="v4-cta-orb-wrap" aria-hidden="true"><div class="v4-cta-orb"></div><canvas class="v4-orb v4-cta-canvas" data-v4-orb2></canvas></div><h2 id="v4-cta-title">Bring the question.<br><span class="v4-grad">Leave with direction.</span></h2><button class="evidence-link" type="button" data-scroll-to="sample-strategy" data-magnetic>Explore the sample ${icon('arrow', 16)}</button></div></section>`;
+}
+
+function pricingMarkup(access) {
+  const live=access?.mode==='public' && access.generationEnabled && access.compact;
+  return `<section id="pricing" class="mm-pricing" aria-labelledby="pricing-title">
+    <div><span class="v4-pill">Pricing</span><h2 id="pricing-title">Free during beta</h2>
+    <p>No card required. No automatic upgrades.</p>
+    <button class="button v4-btn-dark" type="button" data-demo>Try the guided demo</button></div>
+    <div><h3>What’s included</h3>
+    <p>Save briefs, review evidence and export a campaign as a PDF. The guided demo works without an account.</p>
+    <p>${live ? `Up to ${Number(access.dailyLimit)} AI runs per account each day${access.sharedLimit ? ', with '+Number(access.sharedLimit)+' shared across the site' : ''}. A full campaign typically takes four runs. Capacity resets at 00:00 UTC (05:30 IST). You can still edit briefs and use the demo when the pool is empty.` : access?.generationEnabled===false ? 'Live AI is paused. You can explore the full example now.' : 'Live AI depends on available capacity.'}</p>
+    <a href="mailto:sauravsahbrj@gmail.com?subject=MarketMind%20AI%20plan%20updates&amp;body=Please%20email%20me%20when%20higher%20limits%20are%20available.">Request higher-limit updates by email ↗</a></div>
+  </section>`;
 }
 
 export function landingV4Body(icon, access) {
-  return `<div class="lx-glow" aria-hidden="true"></div>${heroMarkup(icon, access)}${publicSampleStrategyMarkup()}${sourcesMarkup()}${manifestoMarkup()}${featuresMarkup()}${evidenceV4Markup()}${ctaMarkup(icon)}`;
+  return `<div class="lx-glow" aria-hidden="true"></div>${heroMarkup(icon, access)}${publicSampleStrategyMarkup()}${sourcesMarkup()}${manifestoMarkup()}${featuresMarkup()}${evidenceV4Markup()}${pricingMarkup(access)}${ctaMarkup(icon)}`;
 }
