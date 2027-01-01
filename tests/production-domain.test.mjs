@@ -13,7 +13,7 @@ test('public discovery and preview URLs agree',()=>{
    assert.ok(read(path||'index.html').includes('rel="canonical" href="'+url+'"'));
    assert.ok(map.includes('<loc>'+url+'</loc>'));
  }
- assert.equal(read('index.html').split('https://'+host+'/og-image.png').length,3);
+ assert.equal(read('index.html').split('https://'+host+'/og-image.png?v=2').length,3);
 });
 test('live beta explains the shared cap without advertising generation when paused',()=>{
  const html=enabled=>landingV4Body(()=>'',{compact:true,generationEnabled:enabled,dailyLimit:4});
@@ -33,4 +33,16 @@ test('analytics skips previews, private email actions and privacy opt-outs',()=>
  }
  assert.equal(count(),2);
  for(const opts of [{hostname:'preview.vercel.app'},{search:'?mode=verifyEmail&oobCode=test'},{search:'?oobCode=test',blocked:true},{hash:'#reset-password?oobCode=test'},{navigator:{globalPrivacyControl:true}}])assert.equal(count(opts),0);
+});
+test('large social card matches the published PNG and has accessible copy',()=>{
+ const html=read('index.html');
+ const png=readFileSync('og-image.png');
+ assert.equal(png.toString('ascii',1,4),'PNG');
+ for(const [field,offset] of [['width',16],['height',20]]){
+   assert.ok(html.includes('property="og:image:'+field+'" content="'+png.readUInt32BE(offset)+'"'));
+ }
+ assert.match(html,/name="twitter:card" content="summary_large_image"/);
+ for(const prefix of ['og','twitter']){
+   assert.ok(html.includes(prefix+':image:alt" content="MarketMind AI — Turn market signals into campaign strategy."'));
+ }
 });
