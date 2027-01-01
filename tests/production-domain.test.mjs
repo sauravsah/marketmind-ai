@@ -46,3 +46,23 @@ test('large social card matches the published PNG and has accessible copy',()=>{
    assert.ok(html.includes(prefix+':image:alt" content="MarketMind AI — Turn market signals into campaign strategy."'));
  }
 });
+test('Umami queues only known event names and tolerates a blocked tracker',()=>{
+ const scripts=[],events=[];
+ const ctx={location:{hostname:host,search:''},URLSearchParams,navigator:{},
+   sessionStorage:{getItem:()=>null},
+   document:{head:{appendChild:s=>scripts.push(s)},createElement:()=>({setAttribute(){}})}};
+ ctx.window=ctx;
+ runInNewContext(read('js/boot/analytics.js'),ctx);
+ const script=scripts.at(-1);
+ ctx.marketmindTrack('Demo opened',{email:'private'});
+ ctx.marketmindTrack('unknown');
+ ctx.umami={track:(...args)=>events.push(args)};
+ assert.equal(events.length,0);
+ script.onload();
+ ctx.marketmindTrack('Account created','private');
+ assert.deepEqual(events,[['Demo opened'],['Account created']]);
+ ctx.umami.track=()=>{throw Error('offline')};
+ assert.doesNotThrow(()=>ctx.marketmindTrack('Campaign ready'));
+ script.onerror();
+ assert.doesNotThrow(()=>ctx.marketmindTrack('Feedback sent'));
+});
