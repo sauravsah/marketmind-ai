@@ -294,11 +294,11 @@ function legalLinks() {
 }
 
 function loadingPage() {
-  return `<div class="public-loading"><div class="brand-lockup"><div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div><div><div class="brand-name">MarketMind</div><div class="brand-caption">MARKETING INTELLIGENCE</div></div></div><p>Preparing your workspace…</p></div>`;
+  return `<div class="public-loading"><div class="brand-lockup"><div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div><div><div class="brand-name">MarketMind</div><div class="brand-caption">MARKETING INTELLIGENCE</div></div></div><p role="status">Preparing your workspace…</p><progress aria-label="Opening workspace"></progress></div>`;
 }
 
 function publicHeader() {
-  const links = '<a href="#how-it-works" data-scroll-to="how-it-works">How it works</a><a href="#capabilities" data-scroll-to="capabilities">Capabilities</a><a href="#evidence" data-scroll-to="evidence">Evidence</a>';
+  const links = '<a href="#how-it-works" data-scroll-to="how-it-works">How it works</a><a href="#capabilities" data-scroll-to="capabilities">Capabilities</a><a href="#evidence" data-scroll-to="evidence">Evidence</a><a href="#pricing" data-scroll-to="pricing">Pricing</a>';
   return `<header class="public-header lx-header" data-lx-header><a class="public-brand" href="#landing" data-route="landing" aria-label="MarketMind home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span><strong>MarketMind</strong><small>MARKETING INTELLIGENCE</small></span></a><nav class="public-nav" aria-label="Public navigation">${links}</nav><div class="public-actions"><div class="public-theme-toggle">${themeToggleMarkup()}</div><button class="button button-ghost" type="button" data-route="sign-in">Sign in</button><button class="button button-primary" type="button" data-route="sign-up" data-magnetic>Get started ${icon('arrow', 15)}</button></div><button class="public-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="public-mobile-nav" data-action="toggle-public-nav"><span></span><span></span><span></span></button><div class="public-nav-panel" id="public-mobile-nav" aria-label="Mobile navigation">${links}<button class="button button-ghost" type="button" data-route="sign-in">Sign in</button></div></header>`;
 }
 
@@ -557,6 +557,8 @@ async function loadCloudWorkspace() {
   if (state.cloud.status === 'loading' && state.cloud.userId === state.auth.user?.id) return;
   const account = storage.capture();
   const current = () => storage.isCurrent(account);
+  teardownLandingMotion();
+  root.innerHTML=loadingPage();
   state.cloud.status = 'loading';
   state.cloud.userId = state.auth.user?.id || null;
   try {
@@ -623,6 +625,7 @@ async function applyAuthState(session, user = session?.user || null) {
   state.auth.user = user || session?.user || null;
   state.auth.feedback = null;
   if (!session) {
+    const initialLanding=state.auth.status==='loading' && state.page==='landing' && root.querySelector('.landing-page');
     state.auth.status = 'signed-out';
     state.cloud = { status: 'idle', repository: null, error: null, userId: null };
     state.migration = { status: 'idle', summary: null, error: null };
@@ -630,7 +633,20 @@ async function applyAuthState(session, user = session?.user || null) {
     state.page = decision.route;
     state.auth.redirectTo = decision.redirectTo || state.auth.redirectTo || null;
     if (state.page === 'sign-in' && state.auth.redirectTo) state.auth.feedback = { type: 'info', message: 'Sign in to open your workspace.' };
-    if (window.location.hash !== `#${state.page}`) window.history.replaceState(null, '', `#${state.page}`);
+    syncHashToPage();
+    // Keep the existing input, demo, scroll position and canvas while auth resolves.
+    if(initialLanding && state.page==='landing'){
+      const template=document.createElement('template');
+      template.innerHTML=landingPage();
+      for(const selector of ['.v4-news','.v4-sub','.v4-actions [data-route]','#pricing p:last-of-type']){
+        const current=initialLanding.querySelector(selector);
+        const updated=template.content.querySelector(selector);
+        if(current && updated)current.innerHTML=updated.innerHTML;
+      }
+      const limits=template.content.querySelector('.v4-limit-note');
+      if(limits && !initialLanding.querySelector('.v4-limit-note'))initialLanding.querySelector('.sample-link')?.after(limits);
+      return;
+    }
     render();
     return;
   }
@@ -690,10 +706,59 @@ function attachMigrationEvents() {
   });
 }
 
+// This demo has no account, storage, generation or workspace side effects.
+function openPublicDemo(){
+  const sample=createSampleSession();
+  const dialog=document.createElement('dialog');
+  dialog.className='guided-demo';
+  dialog.setAttribute('aria-label','Interactive sample campaign');
+  const paint=()=>{
+    dialog.innerHTML=sampleOverlay({sample});
+    const panel=dialog.querySelector('.sample-dialog');
+    panel.tabIndex=-1;
+    panel.focus({preventScroll:true});
+  };
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  dialog.addEventListener('click',event=>{
+    const button=event.target.closest('[data-onboarding-action]');
+    if(!button || button.disabled)return;
+    const action=button.dataset.onboardingAction;
+    if(action==='sample-leave'){dialog.close();return}
+    if(advanceSample(sample,action,button))paint();
+  });
+  document.body.append(dialog);
+  paint();
+  dialog.showModal();
+}
+
+function advanceSample(sample,action,element){
+  const index=Number(element.dataset.index);
+  switch(action){
+    case 'sample-fill': sample.briefFilled=true; break;
+    case 'sample-claim': {
+      const decision=element.dataset.decision;
+      sample.claimStates[index]=sample.claimStates[index]===decision?'pending':decision;
+      break;
+    }
+    case 'sample-opp': sample.selectedOpportunity=sample.selectedOpportunity===index?null:index; break;
+    case 'sample-stage':
+    case 'sample-next': {
+      const target=action==='sample-next'?sample.stage+1:Number(element.dataset.stage);
+      if(!sampleStageUnlocked(sample)[target])return false;
+      sample.stage=target;
+      break;
+    }
+    case 'sample-back': sample.stage=Math.max(0,sample.stage-1);break;
+    default:return false;
+  }
+  return true;
+}
+
 function attachPublicEvents() {
   attachThemeEvents();
   const landing = document.querySelector('.landing-page');
   if (landing) {
+    landing.querySelectorAll('[data-demo]').forEach(btn=>btn.addEventListener('click',openPublicDemo));
     landing.addEventListener('brief-starter',e=>{starter=String(e.detail||'').slice(0,600);navigate('sign-up')});
     mountLandingMotion(landing);
   }
@@ -854,7 +919,7 @@ function renderShell(content) {
           <div class="breadcrumb"><span>${escapeHtml(brandName)}</span><span class="breadcrumb-separator">/</span><strong>${escapeHtml(pageLabel(state.page))}</strong></div>
           <div class="topbar-actions">${themeToggleMarkup()}<button class="icon-button" type="button" aria-label="Help and feedback" title="Help and feedback" data-action="open-feedback">?</button><div class="topbar-divider"></div><button class="profile-avatar profile-avatar-button" type="button" data-route="workspace" aria-label="Open workspace settings">${escapeHtml(initials(state.brand.name || state.auth.user?.email))}</button></div>
         </header>
-        <div class="page-wrap">${workspaceSyncNotice}${pauseNotice}${getRuntimeAccess()?.compact && !generationPaused()?'<div class="run-meter"><span class="meter-dot"></span><span data-usage aria-live="polite"></span><button type="button" data-meter-refresh>Refresh usage</button></div>':''}${brandPinNotice()}${state.page === 'history' || (state.page === 'dashboard' && state.strategies.length === 0) ? '' : progressionRail()}${content}</div>
+        <div class="page-wrap">${workspaceSyncNotice}${pauseNotice}${getRuntimeAccess()?.compact && !generationPaused()?'<div class="run-meter"><span class="meter-dot"></span><span data-usage aria-live="polite"></span><button type="button" data-meter-refresh>Refresh usage</button><button type="button" data-onboarding-open="sample">Explore example · 0 runs</button></div>':''}${brandPinNotice()}${state.page === 'history' || (state.page === 'dashboard' && state.strategies.length === 0) ? '' : progressionRail()}${content}</div>
       </main>
       <div id="toast-region" class="toast-region" aria-live="polite"></div>${deleteAccountModal()}${betaFeedbackModal()}${accessRequestModal()}${onboardingModal()}
     </div>`);
@@ -991,7 +1056,7 @@ function dashboardPage() {
   // Anchor the intelligence path to the currently open project, matching the
   // progression rail, and fall back to the most recently updated one.
   const active = state.strategies.find((item) => item.id === state.strategy?.id) || state.strategies[0] || null;
-  const brandReady = Boolean(state.brand.name || state.brand.description || state.brand.industry || state.brand.audience);
+  const brandReady = brandHasContent(state.brand);
   const activeResearchStatus = researchStageStatus(active?.research);
   const researchReady = activeResearchStatus === 'complete';
   const audienceReady = Boolean(active?.audienceInsights);
@@ -1020,7 +1085,7 @@ function dashboardPage() {
       </section>
       <div class="dashboard-grid">
         <section class="content-card recent-card"><div class="card-heading"><div><div class="eyebrow">WORK IN PROGRESS</div><h3>Recent strategies</h3></div>${recent.length ? '<button class="quiet-button" type="button" data-route="history">View all</button>' : ''}</div>${recent.length ? recent.map(strategyRow).join('') : emptyRecent()}</section>
-<section class="content-card context-card"><div class="card-heading"><div><div class="eyebrow">YOUR CONTEXT</div><h3>Brand profile</h3></div><button class="quiet-button" type="button" data-route="brand">Edit</button></div><div class="context-preview"><div class="context-avatar">${escapeHtml(initials(state.brand.name))}</div><div><strong>${escapeHtml(state.brand.name || 'Add your brand')}</strong><span>${escapeHtml(state.brand.industry || 'Industry not set')}</span></div></div><div class="context-state ${brandReady ? 'ready' : 'not-started'}"><span class="context-state-dot"></span><span>${brandReady ? 'Brand context is ready to travel with new work.' : 'Brand context is not set yet.'}</span></div><p class="card-note">${brandReady ? 'Your brand voice will shape every strategy you create.' : 'Define your voice once, then reuse it across the workspace.'}</p></section>
+<section class="content-card context-card"><div class="card-heading"><div><div class="eyebrow">YOUR CONTEXT</div><h3>Brand profile</h3></div><button class="quiet-button" type="button" data-route="brand">Edit</button></div><div class="context-preview"><div class="context-avatar">${escapeHtml(initials(state.brand.name))}</div><div><strong>${escapeHtml(state.brand.name || (brandReady ? 'Unnamed brand' : 'Add your brand'))}</strong><span>${escapeHtml(state.brand.industry || 'Industry not set')}</span></div></div><div class="context-state ${brandReady ? 'ready' : 'not-started'}"><span class="context-state-dot"></span><span>${brandReady ? 'Brand context is ready to travel with new work.' : 'Brand context is not set yet.'}</span></div><p class="card-note">${brandReady ? 'Your brand voice will shape every strategy you create.' : 'Define your voice once, then reuse it across the workspace.'}</p></section>
       </div>
     </div>`;
 }
@@ -1809,6 +1874,19 @@ function generationPaused() {
   return getRuntimeAccess()?.generationEnabled === false;
 }
 
+function confirmRun(){
+  if(!usage || usage.resetAt<=Date.now() || !getRuntimeAccess()?.compact)return true;
+  if(!usage.sharedAvailable || usage.remaining===0){
+    showToast('Daily capacity reached. Your saved work and the guided demo are available. Refresh usage to check again.');
+    updateMeter(true);
+    return false;
+  }
+  if(usage.remaining===1 || usage.sharedRemaining===1){
+    return window.confirm('This step will use the last available AI run '+(usage.sharedRemaining===1?'across the site':'on your account')+'. Continue?');
+  }
+  return true;
+}
+
 function brandRunAllowed() {
   if (generationPaused()) {
     showToast('Generation is paused. You can still review saved work.');
@@ -1942,6 +2020,7 @@ async function startAudienceAnalysis() {
     if (!scope.market) document.querySelector('#audience-market-error').textContent = 'Add a market or geography so the analysis stays relevant.';
     return;
   }
+  if (!confirmRun()) return;
   state.strategy.audience = scope.primaryAudience;
   state.strategy.market = scope.market;
   state.strategy.audienceScope = scope;
@@ -2015,6 +2094,7 @@ async function startOpportunityAnalysis(lens = selectedOpportunityLens()) {
   const readiness = currentOpportunityReadiness();
   if (readiness.bothMissing) { navigate('radar'); showToast('Research Market and Analyze Audience before opening the radar.', 'info'); return; }
   if (readiness.audienceEligibleCount === 0) { navigate('audience'); showToast('Review and validate at least one audience claim before opening the radar.', 'info'); return; }
+  if (!confirmRun()) return;
   state.openOpportunityId = null;
   state.selectedSource = null;
   state.compareOpportunityIds = [];
@@ -2086,6 +2166,7 @@ async function startCampaignStrategy(section = 'all') {
   if (researchNeedsReview(currentResearch())) { navigate('research'); showToast('Research needs review. Downstream analysis is paused.', 'info'); return; }
   const opportunity = selectedOpportunity();
   if (!opportunity) { navigate('radar'); showToast('Select an opportunity before developing a campaign strategy.', 'info'); return; }
+  if (!confirmRun()) return;
   state.selectedSource = null;
   state.campaignRun = { loading: true, current: 'opportunity', detail: '', stages: [], section };
   navigate('campaigns');
@@ -2376,27 +2457,7 @@ function attachOnboardingEvents() {
     if (action === 'finish') { completeOnboarding(); return; }
     const sample = onboarding.sample;
     if (!sample) return;
-    if (action === 'sample-fill') { sample.briefFilled = true; render(); return; }
-    if (action === 'sample-claim') {
-      const index = Number(element.dataset.index);
-      const decision = element.dataset.decision;
-      sample.claimStates[index] = sample.claimStates[index] === decision ? 'pending' : decision;
-      render();
-      return;
-    }
-    if (action === 'sample-opp') {
-      const index = Number(element.dataset.index);
-      sample.selectedOpportunity = sample.selectedOpportunity === index ? null : index;
-      render();
-      return;
-    }
-    if (action === 'sample-stage') {
-      const index = Number(element.dataset.stage);
-      if (sampleStageUnlocked(sample)[index]) { sample.stage = index; render(); }
-      return;
-    }
-    if (action === 'sample-next') { sample.stage = Math.min(sample.stage + 1, 4); render(); return; }
-    if (action === 'sample-back') { sample.stage = Math.max(sample.stage - 1, 0); render(); return; }
+    if (advanceSample(sample,action,element)) { render(); return; }
     if (action === 'sample-leave') { closeOnboarding('example'); }
   }));
   document.querySelectorAll('[data-onboarding-chip]').forEach((element) => element.addEventListener('click', () => {
@@ -2428,7 +2489,7 @@ function attachOnboardingEvents() {
 function syncHashToPage() {
   const hash = window.location.hash.slice(1);
   if (!state.page || hash === state.page) return;
-  if (['how-it-works', 'capabilities', 'evidence'].includes(hash)) return;
+  if (['how-it-works', 'capabilities', 'evidence', 'pricing'].includes(hash)) return;
   if (state.page === 'landing' && !hash) return;
   if (/[?&=]/.test(hash)) return;
   window.history.replaceState(null, '', `#${state.page}`);
@@ -2437,6 +2498,7 @@ function syncHashToPage() {
 function render() {
   teardownLandingMotion();
   if (state.auth.status === 'loading') {
+    if(state.page==='landing' && !emailActionParams().get('mode'))return renderPublic();
     root.innerHTML = loadingPage();
     return;
   }
@@ -2667,6 +2729,7 @@ function attachStrategyEvents() {
     document.querySelector('#idea-error').textContent = '';
     document.querySelector('#market-error').textContent = '';
     addCompetitors();
+    if (!confirmRun()) return;
     state.strategy = pinNewStrategyBrief({ ...collectStrategyBrief(state.strategy, data), status: 'draft', research: null });
     persistStrategy(state.strategy);
     startResearch();
@@ -2889,7 +2952,7 @@ function showToast(message, type = 'info') {
 }
 
 window.addEventListener('hashchange', () => {
-  if (['how-it-works', 'capabilities', 'evidence'].includes(window.location.hash.slice(1))) return;
+  if (['how-it-works', 'capabilities', 'evidence', 'pricing'].includes(window.location.hash.slice(1))) return;
   const requested = routeFromHash();
   // navigate() already rendered this route. Avoid wiping its save feedback.
   if (requested === state.page) return;

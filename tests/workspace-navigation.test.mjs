@@ -1,3 +1,4 @@
+import {brandHasContent} from '../js/client/strategy-brand.js';
 import {nextBriefStep} from "../js/client/launch.js";
 import {researchNeedsReview} from "../js/research-readiness.js";
 import test from 'node:test';
@@ -54,7 +55,7 @@ test('empty workspace guides setup; saved work and in-progress briefs keep their
 test('dashboard renders actual first-run choices and retains the populated recent strategy section',()=>{
  const source=app.slice(app.indexOf('function dashboardPage()'),app.indexOf('function strategyRow('));
  const helpers={
-   nextBriefStep,researchNeedsReview,firstWorkspaceAction,greeting:()=> 'Welcome',icon:()=>'',progressionRail:()=>'<div>Current step: Strategy</div>',
+   brandHasContent,nextBriefStep,researchNeedsReview,firstWorkspaceAction,greeting:()=> 'Welcome',icon:()=>'',progressionRail:()=>'<div>Current step: Strategy</div>',
    researchStageStatus:()=> 'not-started',getAudienceReviewSummary:()=>({}),getRadarEligibleAudienceItems:()=>[],
    escapeHtml:String,shortIdea:x=>x,strategyRow:x=>'<p>'+x.idea+'</p>',emptyRecent:()=>'',initials:()=> 'MM',
  };

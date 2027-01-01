@@ -1630,3 +1630,26 @@ h1 em, h2 em, .page-header h1 em, .auth-aside h2 em, .auth-form-card h1 em, .aut
 .campaign-overview-actions { flex-wrap:wrap; max-width:100%; }
 [data-brief-share][hidden] { display:none!important; }
 .dashboard-page .hero-copy { min-width:0; overflow-wrap:anywhere; }
+
+/* Free beta, demo and capacity states */
+.lx4 .demo-links, .lx4 .sample-link { display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:center; margin-top:12px; font-size:14px; }
+.lx4 .demo-links button,.lx4 .evidence-link { background:none; color:inherit; font:inherit; display:inline-flex; align-items:center; gap:5px; border:0; padding:4px; text-decoration:underline; text-underline-offset:4px; cursor:pointer; }
+.lx4 .v4-limit-note { max-width:590px; margin:10px auto; line-height:1.6; }
+.mm-pricing { width:min(1080px,90%); margin:50px auto; padding:clamp(24px,5vw,64px); display:grid; grid-template-columns:1fr 1fr; gap:32px; background:#f3f5ed; color:#151a15; border-radius:32px; scroll-margin-top:95px; text-align:left; }
+.lx4 .mm-pricing h2 { font-size:clamp(35px,4vw,56px); line-height:1.04; letter-spacing:-.05em; margin:18px 0; color:#151a15; }
+.lx4 .mm-pricing h3 { margin:0; font-size:22px; color:#151a15; }
+.lx4 .mm-pricing p { font-size:16px; line-height:1.55; margin:12px 0 20px; color:#40483e; }
+.lx4 .mm-pricing a { text-decoration:underline; color:#224327; text-underline-offset:4px; }
+@media(max-width:760px){.mm-pricing{grid-template-columns:1fr}.lx4 .demo-links{gap:5px}}
+.guided-demo { border:none; padding:0; background:transparent; max-width:none; max-height:none; width:100%; height:100%; margin:0; }
+.guided-demo::backdrop { background:#0c142090; }
+.guided-demo .sample-dialog { outline:none; }
+.feedback-dialog #feedback-category, .feedback-dialog #feedback-category option, .feedback-dialog #feedback-message {
+  color:#f9fbff; background-color:#151b27; color-scheme:dark;
+}
+:root[data-theme="light"] .feedback-dialog #feedback-category,
+:root[data-theme="light"] .feedback-dialog #feedback-category option,
+:root[data-theme="light"] .feedback-dialog #feedback-message {
+  color:#101723; background-color:#fff; color-scheme:light; border-color:#788496;
+}
+.public-loading progress { width:min(240px,70vw); height:6px; accent-color:#85ac2d; }

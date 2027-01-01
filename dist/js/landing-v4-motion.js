@@ -308,7 +308,7 @@ export function mountV4(root, { reduced, finePointer, tier }) {
   const orbCanvas = root.querySelector('[data-v4-orb]');
   const orbWrap = root.querySelector('.v4-orb-wrap');
   const decalSources = [...root.querySelectorAll('.v4-sat')].map((img) => img.getAttribute('src'));
-  const orb = orbCanvas ? createOrb(orbCanvas, { still, decals: decalSources }) : null;
+  const orb = orbCanvas && !still ? createOrb(orbCanvas, { still, decals: decalSources }) : null;
   const dotsCanvas = root.querySelector('[data-v4-dots]');
   const dots = dotsCanvas && stage && orbWrap ? createDots(dotsCanvas, stage, orbWrap, { still, tier }) : null;
   const orbitEl = root.querySelector('[data-v4-orbit]');

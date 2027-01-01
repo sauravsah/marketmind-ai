@@ -1,7 +1,9 @@
 export function usageLabel(data, limit) {
   if (!data || data.resetAt<=Date.now()) return 'Daily limit · '+limit+' runs · resets 00:00 UTC';
   const reset=new Date(data.resetAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit',timeZoneName:'short'});
-  return (data.sharedAvailable ? data.remaining+' of '+limit+' runs left' : 'Shared limit reached')+' · resets '+reset;
+  const shared=Number.isInteger(data.sharedRemaining)?' · '+data.sharedRemaining+' left sitewide':'';
+  const warning=data.sharedRemaining>0 && data.sharedRemaining<4?' · Limited capacity':'';
+  return (data.sharedAvailable ? data.remaining+' of '+limit+' runs left'+shared+warning : 'Shared limit reached')+' · resets '+reset;
 }
 
 export function briefText(strategy, campaign, opportunity, sources) {

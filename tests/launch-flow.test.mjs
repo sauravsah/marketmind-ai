@@ -8,7 +8,7 @@ test('read both caps without reserving a run',async()=>{
   assert.deepEqual(JSON.parse(i.body),['MGET','mm:usage:1970-01-01:user:qa','mm:usage:1970-01-01:global']);
   return Response.json({result:['2','8']});
  });
- assert.deepEqual(s,{remaining:2,sharedAvailable:false,resetAt:86400000});
+ assert.deepEqual(s,{remaining:2,sharedRemaining:0,sharedAvailable:false,resetAt:86400000});
  assert.match(usageLabel({...s,resetAt:Date.now()+10000},4),/Shared limit/);
  await assert.rejects(usageSnapshot(env,'qa',0,async()=>Response.json({result:[null,'invalid']})));
 });
@@ -54,4 +54,11 @@ test('exports include the actual channel roles, measures and risk mitigations',(
  const s=briefText({}, {platformStrategy:[{platform:'Email',role:'Retention'}],risks:[{category:'Stock',statement:'Low supply',mitigation:'Waitlist'}],kpis:[{name:'Sales',statement:'Paid orders'}]},null,[{url:'https://user:pw@example.org'}]);
  for(const token of ['Email — Retention','Stock — Low supply — Waitlist','Sales — Paid orders'])assert.ok(s.includes(token));
  assert.doesNotMatch(s,/user:pw/);
+});
+
+test('shared capacity stays visible before zero and the meter resets',()=>{
+ const base={remaining:4,sharedAvailable:true,resetAt:Date.now()+60000};
+ assert.match(usageLabel({...base,sharedRemaining:2},4),/2 left sitewide · Limited capacity/);
+ assert.doesNotMatch(usageLabel({...base,sharedRemaining:8},4),/Limited capacity/);
+ assert.match(usageLabel({...base,resetAt:1},4),/Daily limit/);
 });

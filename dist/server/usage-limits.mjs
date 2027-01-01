@@ -273,7 +273,7 @@ export async function usageSnapshot(env, user, now=Date.now(), fetchImpl=globalT
   const {result}=await res.json();
   if(!Array.isArray(result)||result.length!==2||!result.every(x=>x===null||/^\d+$/.test(String(x)))) throw Error('Invalid counters');
   const {perUser,global}=publicLimits(env);
-  return {remaining:Math.max(0,perUser-Number(result[0])),sharedAvailable:Number(result[1])<global,resetAt:Date.parse(day+'T00:00:00Z')+86400000};
+  return {remaining:Math.max(0,perUser-Number(result[0])),sharedRemaining:Math.max(0,global-Number(result[1])),sharedAvailable:Number(result[1])<global,resetAt:Date.parse(day+'T00:00:00Z')+86400000};
 }
 
 // Only restore the personal allowance. Shared provider spend is never refunded.
