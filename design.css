@@ -1605,3 +1605,14 @@ h1 em, h2 em, .page-header h1 em, .auth-aside h2 em, .auth-form-card h1 em, .aut
  .app-shell .dashboard-page .hero-diagram{position:relative;inset:auto;flex:none;align-self:center;width:310px;height:255px;transform:scale(.66);transform-origin:center;max-width:none}
  }
 }
+
+.run-meter{font-size:12px;line-height:1.45;display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:16px}
+.run-meter .meter-dot{width:7px;height:7px;border-radius:50%;background:#99be31}
+.run-meter button{font:inherit;text-decoration:underline;color:inherit;background:none;border:0;cursor:pointer}
+.brief-print{display:none}
+@media print{
+ body:has(.brief-print),html:has(.brief-print){overflow:visible!important;height:auto!important;background:white!important}
+ body:has(.brief-print)>:not(.brief-print){display:none!important}
+ .brief-print{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#161725;font:11pt/1.55 Arial,sans-serif}
+ .brief-print::first-line{font-weight:bold;font-size:14pt}
+}

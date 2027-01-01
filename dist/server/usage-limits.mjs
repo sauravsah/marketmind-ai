@@ -250,3 +250,36 @@ export async function decideGenerationAccess(options = {}) {
   const quota = await consumeGenerationQuota(options);
   return quota.allowed ? { ...access, ...quota, counted: true } : quota;
 }
+
+// Read counters without extending their lifetime. Never return account keys.
+export async function usageSnapshot(env, user, now=Date.now(), fetchImpl=globalThis.fetch) {
+  const credentials=redisCredentials(env);
+  if(!credentials || !user) throw Error('Usage unavailable');
+  const day=utcDay(now);
+  const res=await fetchImpl(credentials.url.replace(/\/+$/,'')+'/',{
+    method:'POST',headers:{Authorization:'Bearer '+credentials.token,'Content-Type':'application/json'},
+    body:JSON.stringify(['MGET','mm:usage:'+day+':user:'+user,'mm:usage:'+day+':global']),
+    signal:AbortSignal.timeout(3500)
+  });
+  if(!res.ok) throw Error('Usage unavailable');
+  const {result}=await res.json();
+  if(!Array.isArray(result)||result.length!==2||!result.every(x=>x===null||/^\d+$/.test(String(x)))) throw Error('Invalid counters');
+  const {perUser,global}=publicLimits(env);
+  return {remaining:Math.max(0,perUser-Number(result[0])),sharedAvailable:Number(result[1])<global,resetAt:Date.parse(day+'T00:00:00Z')+86400000};
+}
+
+// Only restore the personal allowance. Shared provider spend is never refunded.
+export async function runMetered(run,store,user,now){
+  let restored=false;
+  const restore=async()=>{
+    if(restored)return;
+    restored=true;
+    try{await store.increment('mm:usage:'+utcDay(now)+':user:'+user,-1)}
+    catch{console.warn('Personal run credit unavailable')}
+  };
+  let result;
+  try{result=await run()}catch(error){await restore();throw error}
+  const meta=result?.meta;
+  if(meta?.providerStatus==='failed'||meta?.aiStatus==='failed'||meta?.failureReason||meta?.status==='failed')await restore();
+  return result;
+}

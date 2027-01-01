@@ -5,7 +5,7 @@ import { identifyOpportunities } from './js/services/opportunity.js';
 import { generateCampaignStrategy } from './js/services/campaign.js';
 import { getInternalProviderConfig, getPublicRuntimeConfig } from './config.mjs';
 import { authenticateFirebaseRequest } from './firebase-auth.mjs';
-import { checkGenerationAccess, consumeGenerationQuota, publicAccessSummary } from './usage-limits.mjs';
+import { usageSnapshot, runMetered, quotaStoreFor, checkGenerationAccess, consumeGenerationQuota, publicAccessSummary } from './usage-limits.mjs';
 import { feedbackId, normalizeFeedbackPayload } from './feedback.mjs';
 
 const MAX_BODY_BYTES = 1_000_000;
@@ -214,8 +214,9 @@ async function handleStream(request, path, env) {
       compactResearchNeedsAudienceEvidence(research)) {
     return jsonResponse({error:'Research needs a cited audience behavior before further analysis.',code:'research-needs-review',requestId},422,requestId);
   }
+  const now = Date.now();
   if (access.metered) {
-    const quota = await consumeGenerationQuota({ email: auth.user?.email, uidKey: user, env });
+    const quota = await consumeGenerationQuota({ now, email: auth.user?.email, uidKey: user, env });
     if (!quota.allowed) {
       console.warn(JSON.stringify({ event: quota.status === 429 ? 'api_quota_limited' : 'api_request', requestId, route: path, status: quota.status, errorCode: quota.code, retryAfterSeconds: quota.retryAfterSeconds, user }));
       const headers = quota.retryAfterSeconds ? { 'Retry-After': String(quota.retryAfterSeconds) } : {};
@@ -228,7 +229,10 @@ async function handleStream(request, path, env) {
   const route = STREAM_ROUTES[path];
   const config = getInternalProviderConfig(env);
   return sseResponse(
-    (send) => route.run(payload, config, (stage) => send('stage', stage)),
+    (send) => {
+      const run = () => route.run(payload, config, stage => send('stage', stage));
+      return access.metered ? runMetered(run,quotaStoreFor(env),user,now) : run();
+    },
     route.message,
     { requestId, route: path, startedAt, user },
   );
@@ -277,6 +281,15 @@ export async function handleWorkerRequest(request, env = {}, ctx = {}) {
   const url = new URL(request.url);
   if (request.method === 'GET' && ['/api/public-config', '/api/public-runtime-config'].includes(url.pathname)) {
     return jsonResponse({ ...getPublicRuntimeConfig(env), access: publicAccessSummary(env) }, 200, requestIdFor(request));
+  }
+  if (request.method === 'GET' && url.pathname === '/api/usage') {
+    const auth=await authenticateFirebaseRequest(request,{projectId:getPublicRuntimeConfig(env).firebase.projectId});
+    if(!auth.ok)return jsonResponse({error:auth.message},auth.status);
+    const access=checkGenerationAccess({email:auth.user.email,env});
+    if(!access.allowed||!access.metered)return jsonResponse({error:'Usage unavailable'},403);
+    const user=await anonymizeUserId(auth.user.uid);
+    if(!simpleRateLimit('usage',user,60,60000).ok)return jsonResponse({error:'Wait before refreshing usage'},429);
+    try{return jsonResponse(await usageSnapshot(env,user))}catch{return jsonResponse({error:'Usage unavailable'},503)}
   }
   if (request.method === 'POST' && url.pathname === '/api/feedback') return handleFeedback(request, env);
   if (request.method === 'POST' && url.pathname === '/api/access-request') return handleAccessRequest(request, env);
