@@ -15,6 +15,7 @@ export function normalizeAccess(access) {
   return {
     mode,
     generationEnabled: access.generationEnabled !== false,
+    ...(mode === 'public' && access.compact === true && Number.isSafeInteger(access.sharedLimit) && access.sharedLimit > 0 ? {sharedLimit:access.sharedLimit} : {}),
     ...(access.compact === true ? {compact:true} : {}),
     ...(mode === 'public' && Number.isFinite(dailyLimit) && dailyLimit > 0 ? { dailyLimit: Math.floor(dailyLimit) } : {}),
   };

@@ -1,3 +1,5 @@
+import {nextBriefStep} from "../js/client/launch.js";
+import {researchNeedsReview} from "../js/research-readiness.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -52,7 +54,7 @@ test('empty workspace guides setup; saved work and in-progress briefs keep their
 test('dashboard renders actual first-run choices and retains the populated recent strategy section',()=>{
  const source=app.slice(app.indexOf('function dashboardPage()'),app.indexOf('function strategyRow('));
  const helpers={
-   firstWorkspaceAction,greeting:()=> 'Welcome',icon:()=>'',progressionRail:()=>'<div>Current step: Strategy</div>',
+   nextBriefStep,researchNeedsReview,firstWorkspaceAction,greeting:()=> 'Welcome',icon:()=>'',progressionRail:()=>'<div>Current step: Strategy</div>',
    researchStageStatus:()=> 'not-started',getAudienceReviewSummary:()=>({}),getRadarEligibleAudienceItems:()=>[],
    escapeHtml:String,shortIdea:x=>x,strategyRow:x=>'<p>'+x.idea+'</p>',emptyRecent:()=>'',initials:()=> 'MM',
  };
@@ -66,6 +68,7 @@ test('dashboard renders actual first-run choices and retains the populated recen
  const draft=render({...blank,strategy:{idea:'Retain me'},brand:{name:'Existing'}});
  assert.match(draft,/Continue my first brief/);assert.doesNotMatch(draft,/data-new-strategy|data-onboarding-open="questions"/);
  const saved=render({...blank,strategies:[{id:'saved',idea:'Existing strategy'}],strategy:{id:'saved'},brand:{name:'Existing'}});
+ assert.match(saved,/data-resume="strategy"/);
  assert.match(saved,/Recent strategies/);assert.match(saved,/<p>Existing strategy<\/p>/);assert.doesNotMatch(saved,/Set up my brand/);
 });
 
