@@ -11,7 +11,7 @@ export const CONTENT_SECURITY_POLICY = [
   "script-src 'self' https://www.gstatic.com https://apis.google.com https://www.googletagmanager.com https://saurav-analytics.netlify.app",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
-  "img-src 'self' data: https://www.googletagmanager.com https://*.google-analytics.com https://*.g.doubleclick.net https://www.google.com",
+  "img-src 'self' data: https://abacklaunch.com/badges/ https://www.googletagmanager.com https://*.google-analytics.com https://*.g.doubleclick.net https://www.google.com",
   "connect-src 'self' https://*.googleapis.com https://www.gstatic.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://*.g.doubleclick.net https://saurav-analytics.netlify.app",
   'frame-src https://*.firebaseapp.com https://*.web.app',
   "object-src 'none'",

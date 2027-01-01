@@ -1616,3 +1616,13 @@ h1 em, h2 em, .page-header h1 em, .auth-aside h2 em, .auth-form-card h1 em, .aut
  .brief-print{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#161725;font:11pt/1.55 Arial,sans-serif}
  .brief-print::first-line{font-weight:bold;font-size:14pt}
 }
+
+.launch-listing { display: none; }
+@media screen {
+  #app:has(.landing-page) + .launch-listing {
+    display: flex;
+    justify-content: center;
+    padding: 16px 0 24px;
+  }
+  .launch-listing img { display: block; }
+}
