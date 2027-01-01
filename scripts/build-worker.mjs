@@ -33,7 +33,7 @@ cpSync(join(project, 'js'), join(dist, 'js'), {
 if (!staticOnly) {
   mkdirSync(join(dist, 'server'), { recursive: true });
   cpSync(join(project, 'js'), join(dist, 'server', 'js'), { recursive: true });
-  for (const file of ['config.mjs', 'firebase-auth.mjs', 'feedback.mjs', 'worker.mjs', 'usage-limits.mjs', 'security-headers.mjs']) {
+  for (const file of ['config.mjs', 'firebase-auth.mjs', 'feedback.mjs', 'founding.mjs', 'worker.mjs', 'usage-limits.mjs', 'security-headers.mjs']) {
     cpSync(join(project, 'server', file), join(dist, 'server', file));
   }
   cpSync(join(project, 'functions', 'access.mjs'), join(dist, 'server', 'access.mjs'));

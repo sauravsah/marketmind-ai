@@ -118,6 +118,20 @@ const state = {
 const activeRequests = new Map();
 let usage=null, usageAt=0, usageSeq=0;
 let resetTimer;
+let memberRequest=null;
+async function showMembership(){
+  const target=document.querySelector('[data-founding]');
+  if(!target)return;
+  const pending=memberRequest ??= authenticatedFetch('/api/usage?membership=1',{cache:'no-store'})
+    .then(response=>response.ok?response.json():null).catch(()=>null);
+  const data=await pending;
+  if(pending!==memberRequest || !target.isConnected)return;
+  if(!data){memberRequest=null;return}
+  const member=data.founding;
+  if(!Number.isInteger(member?.number)||member.number<1||member.number>50)return;
+  target.querySelector('summary').textContent='★ Founding 50 · Member #'+String(member.number).padStart(2,'0');
+  target.hidden=false;
+}
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible')updateMeter();
 });
@@ -431,7 +445,7 @@ function sampleOverlay(onboarding) {
   } else {
     body = `<div class="onboarding-hint">Example Campaign Strategy, built from "${escapeHtml(SAMPLE_OPPORTUNITIES[sample.selectedOpportunity ?? 0].name)}". In the real product every line links back to the evidence behind it.</div><div class="sample-list">${SAMPLE_CAMPAIGN.map((card) => `<div class="sample-card"><span class="sample-tag">${escapeHtml(card.tag)}</span><strong>${escapeHtml(card.name)}</strong><span class="sample-detail">${escapeHtml(card.detail)}</span></div>`).join('')}</div><div class="onboarding-hint">That is a complete workspace. Everything you tapped through was fixed example content - a real workspace builds this from live research that you start.</div>`;
   }
-  const nav = `<div class="onboarding-nav">${stage > 0 ? `<button class="quiet-button" type="button" data-onboarding-action="sample-back">Back</button>` : ''}${stage === 0 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${sample.briefFilled ? '' : 'disabled'}>Run example research ${icon('arrow', 15)}</button>` : ''}${stage === 1 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next">Review audience claims ${icon('arrow', 15)}</button>` : ''}${stage === 2 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${approvedCount > 0 ? '' : 'disabled'}>Open the radar ${icon('arrow', 15)}</button>` : ''}${stage === 3 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${sample.selectedOpportunity !== null ? '' : 'disabled'}>Build campaign direction ${icon('arrow', 15)}</button>` : ''}<button class="text-button" type="button" data-onboarding-action="sample-leave">Leave example</button></div>`;
+  const nav = `<div class="onboarding-nav">${stage > 0 ? `<button class="quiet-button" type="button" data-onboarding-action="sample-back">Back</button>` : ''}${stage === 0 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${sample.briefFilled ? '' : 'disabled'}>Run example research ${icon('arrow', 15)}</button>` : ''}${stage === 1 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next">Review audience claims ${icon('arrow', 15)}</button>` : ''}${stage === 2 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${approvedCount > 0 ? '' : 'disabled'}>Open the radar ${icon('arrow', 15)}</button>` : ''}${stage === 3 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${sample.selectedOpportunity !== null ? '' : 'disabled'}>Build campaign direction ${icon('arrow', 15)}</button>` : ''}${stage===SAMPLE_STAGE_NAMES.length-1 && onboarding.publicDemo?'<button class="button button-primary" type="button" data-onboarding-action="sample-signup">Start my own brief for free</button>':''}<button class="text-button" type="button" data-onboarding-action="sample-leave">Leave example</button></div>`;
   return `<div class="feedback-overlay onboarding-overlay" data-onboarding-overlay><section class="feedback-dialog onboarding-dialog sample-dialog" role="dialog" aria-modal="true" aria-labelledby="onboarding-title"><button class="modal-close" type="button" aria-label="Leave example" data-onboarding-action="sample-leave">${icon('close', 17)}</button><div class="sample-banner">SAMPLE WORKSPACE · FIXED EXAMPLE DATA · NOT LIVE RESEARCH</div><h2 id="onboarding-title" class="sample-title">Stride - a running app</h2><div class="onboarding-chips sample-stages" aria-label="Example stages">${stageChips}</div>${body}${nav}</section></div>`;
 }
 
@@ -532,6 +546,7 @@ function startVerificationWatcher() {
 }
 
 function resetAccountState(userId) {
+  memberRequest=null;
   clearTimeout(resetTimer);usage=null;usageAt=0;usageSeq++;if(!userId)starter="";
   abortActiveRequests();
   storage.setAccount(userId);
@@ -714,7 +729,7 @@ function openPublicDemo(){
   dialog.className='guided-demo';
   dialog.setAttribute('aria-label','Interactive sample campaign');
   const paint=()=>{
-    dialog.innerHTML=sampleOverlay({sample});
+    dialog.innerHTML=sampleOverlay({sample,publicDemo:true});
     const panel=dialog.querySelector('.sample-dialog');
     panel.tabIndex=-1;
     panel.focus({preventScroll:true});
@@ -724,6 +739,12 @@ function openPublicDemo(){
     const button=event.target.closest('[data-onboarding-action]');
     if(!button || button.disabled)return;
     const action=button.dataset.onboardingAction;
+    if(action==='sample-signup' && finished){
+      window.marketmindTrack?.('Demo signup clicked');
+      dialog.close();
+      navigate('sign-up');
+      return;
+    }
     if(action==='sample-leave'){dialog.close();return}
     if(advanceSample(sample,action,button)){
       paint();
@@ -927,11 +948,12 @@ function renderShell(content) {
           <div class="breadcrumb"><span>${escapeHtml(brandName)}</span><span class="breadcrumb-separator">/</span><strong>${escapeHtml(pageLabel(state.page))}</strong></div>
           <div class="topbar-actions">${themeToggleMarkup()}<button class="icon-button" type="button" aria-label="Help and feedback" title="Help and feedback" data-action="open-feedback">?</button><div class="topbar-divider"></div><button class="profile-avatar profile-avatar-button" type="button" data-route="workspace" aria-label="Open workspace settings">${escapeHtml(initials(state.brand.name || state.auth.user?.email))}</button></div>
         </header>
-        <div class="page-wrap">${workspaceSyncNotice}${pauseNotice}${getRuntimeAccess()?.compact && !generationPaused()?'<div class="run-meter"><span class="meter-dot"></span><span data-usage aria-live="polite"></span><button type="button" data-meter-refresh>Refresh usage</button><button type="button" data-onboarding-open="sample">Explore example · 0 runs</button></div>':''}${brandPinNotice()}${state.page === 'history' || (state.page === 'dashboard' && state.strategies.length === 0) ? '' : progressionRail()}${content}</div>
+        <div class="page-wrap"><details hidden data-founding style="margin:0 0 1rem"><summary style="width:fit-content;cursor:pointer;background:#d7fc65;color:#141711;padding:.55rem 1rem;border-radius:2rem;font-weight:700"></summary><p>You get early access to new features and priority consideration for requests. When paid plans launch, your first three paid months are 50% off. No automatic upgrade.</p></details>${workspaceSyncNotice}${pauseNotice}${getRuntimeAccess()?.compact && !generationPaused()?'<div class="run-meter"><span class="meter-dot"></span><span data-usage aria-live="polite"></span><button type="button" data-meter-refresh>Refresh usage</button><button type="button" data-onboarding-open="sample">Explore example · 0 runs</button></div>':''}${brandPinNotice()}${state.page === 'history' || (state.page === 'dashboard' && state.strategies.length === 0) ? '' : progressionRail()}${content}</div>
       </main>
       <div id="toast-region" class="toast-region" aria-live="polite"></div>${deleteAccountModal()}${betaFeedbackModal()}${accessRequestModal()}${onboardingModal()}
     </div>`);
   attachGlobalEvents();
+  showMembership();
   updateMeter();
   root.querySelector('[data-meter-refresh]')?.addEventListener('click',()=>updateMeter(true));
   if(root.querySelector('[data-brief-copy]'))attachExports(briefText(state.strategy,currentCampaignStrategy(),selectedOpportunity(),currentResearch().sources||[]),showToast);
@@ -1916,6 +1938,7 @@ async function startResearch() {
   navigate('research');
   const requestController = beginRequest('research');
   try {
+    window.marketmindTrack?.('Research attempted');
     const response = await authenticatedFetch('/api/research/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace }) }) });
     if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start the research service.');
     if (!response.body) throw new Error('The research stream is unavailable right now. Try again shortly.');
@@ -1941,9 +1964,11 @@ async function startResearch() {
     if (buffer.trim()) consume(new Uint8Array());
     if (!isCurrentRequest(requestController)) return;
     if (streamError) throw new Error(streamError);
+    if(result)trackGenerationResult(result);
     if (!result) throw new Error('MarketMind received no research result.');
     state.strategy.research = appendResearchRun(state.strategy.research, result);
     window.marketmindTrack?.('Research received');
+    if(researchNeedsReview(result)) window.marketmindTrack?.('Research needs review');
     state.strategy.status = result.sources?.length && !researchSourceOnly(result) ? 'researched' : 'draft';
     persistStrategy(state.strategy);
     state.researchRun = null;
@@ -1951,6 +1976,7 @@ async function startResearch() {
     showToast(researchSourceOnly(result) ? 'Sources saved. AI synthesis unavailable; try refreshing later.' : researchNeedsReview(result) ? 'Research needs review. Downstream analysis is paused.' : result.sources?.length ? 'Research completed. Review the evidence trail.' : result.meta?.warnings?.[0] || 'Live market research is temporarily unavailable. Try again shortly.', result.sources?.length && !researchNeedsReview(result) ? 'success' : 'info');
   } catch (error) {
     if (isAbortError(error) || !isCurrentRequest(requestController)) return;
+    window.marketmindTrack?.(error?.status===429?'AI rate limited':error?.refused && error.status<500?'AI request declined':'AI request failed');
     if (error?.refused) {
       state.researchRun = null;
       render();
@@ -2040,6 +2066,7 @@ async function startAudienceAnalysis() {
   try {
     const base = buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace });
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, audienceScope: scope, research: researchForStream(currentResearch()) };
+    window.marketmindTrack?.('Audience attempted');
     const response = await authenticatedFetch('/api/audience/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context }) });
     if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start the audience analysis service.');
     if (!response.body) throw new Error('The audience analysis stream is unavailable right now. Refresh the page and try again.');
@@ -2065,6 +2092,7 @@ async function startAudienceAnalysis() {
     if (buffer.trim()) consume(new Uint8Array());
     if (!isCurrentRequest(requestController)) return;
     if (streamError) throw new Error(streamError);
+    if(result)trackGenerationResult(result);
     if (!result) throw new Error('MarketMind received no audience analysis result.');
     state.strategy.audienceInsights = mergeAudienceReviewState(state.strategy.audienceInsights, result);
     state.strategy.status = 'audience-analyzed';
@@ -2074,6 +2102,7 @@ async function startAudienceAnalysis() {
     showToast(result.meta?.mode === 'research-light' ? 'Research-light audience intelligence is ready.' : 'Audience intelligence is ready. Review the evidence trail.', 'success');
   } catch (error) {
     if (isAbortError(error) || !isCurrentRequest(requestController)) return;
+    window.marketmindTrack?.(error?.status===429?'AI rate limited':error?.refused && error.status<500?'AI request declined':'AI request failed');
     state.audienceRun = null;
     render();
     notifyStageError(error, 'Audience analysis failed.');
@@ -2116,6 +2145,7 @@ async function startOpportunityAnalysis(lens = selectedOpportunityLens()) {
     const previousOpportunities = (previousRadar.opportunities || []).map((item) => ({ title: item.title, strategicThesis: item.strategicThesis }));
     const base = buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace });
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, research: currentResearch(), audience: state.strategy.audienceInsights, previousOpportunities, intelligenceStatus: { research: readiness.researchStatus, audience: readiness.audienceStatus } };
+    window.marketmindTrack?.('Opportunities attempted');
     const response = await authenticatedFetch('/api/opportunities/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context, lens, variation }) });
     if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start Opportunity Radar.');
     if (!response.body) throw new Error('The Opportunity Radar stream is unavailable right now. Try again shortly.');
@@ -2141,6 +2171,7 @@ async function startOpportunityAnalysis(lens = selectedOpportunityLens()) {
     if (buffer.trim()) consume(new Uint8Array());
     if (!isCurrentRequest(requestController)) return;
     if (streamError) throw new Error(streamError);
+    if(result)trackGenerationResult(result);
     if (!result) throw new Error('MarketMind received no Opportunity Radar result.');
     state.strategy.opportunityRadar = result;
     state.strategy.selectedOpportunityId = null;
@@ -2151,6 +2182,7 @@ async function startOpportunityAnalysis(lens = selectedOpportunityLens()) {
     showToast(result.opportunities?.length ? 'Potential opportunities are ready to explore.' : result.meta?.warnings?.[0] || 'More intelligence is needed before opportunities can be identified.', result.opportunities?.length ? 'success' : 'info');
   } catch (error) {
     if (isAbortError(error) || !isCurrentRequest(requestController)) return;
+    window.marketmindTrack?.(error?.status===429?'AI rate limited':error?.refused && error.status<500?'AI request declined':'AI request failed');
     state.opportunityRun = null;
     render();
     notifyStageError(error, 'Opportunity Radar failed.');
@@ -2184,6 +2216,7 @@ async function startCampaignStrategy(section = 'all') {
     const base = buildStrategyContext({ strategy: state.strategy, brand: currentStrategyBrand(), workspace: state.workspace });
     const existing = currentCampaignStrategy();
     const context = { ...base, strategy: { ...base.strategy, id: state.strategy.id }, research: currentResearch(), audience: state.strategy.audienceInsights, opportunity, campaignStrategy: existing };
+    window.marketmindTrack?.('Campaign attempted');
     const response = await authenticatedFetch('/api/campaign/stream', { method: 'POST', signal: requestController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context, existing, section }) });
     if (!response.ok) throw await refusedRequestError(response, 'MarketMind could not start Campaign Strategy Studio.');
     if (!response.body) throw new Error('The Campaign Strategy stream is unavailable right now. Try again shortly.');
@@ -2209,6 +2242,7 @@ async function startCampaignStrategy(section = 'all') {
     if (buffer.trim()) consume(new Uint8Array());
     if (!isCurrentRequest(requestController)) return;
     if (streamError) throw new Error(streamError);
+    if(result)trackGenerationResult(result);
     if (!result) throw new Error('MarketMind received no Campaign Strategy result.');
     state.strategy.campaignStrategy = result;
     if (result.meta?.status === 'ready') window.marketmindTrack?.('Campaign ready');
@@ -2219,6 +2253,7 @@ async function startCampaignStrategy(section = 'all') {
     showToast(result.meta?.status === 'ready' ? 'Campaign strategy is ready to review.' : result.meta?.warnings?.[0] || 'Campaign strategy needs more intelligence.', result.meta?.status === 'ready' ? 'success' : 'info');
   } catch (error) {
     if (isAbortError(error) || !isCurrentRequest(requestController)) return;
+    window.marketmindTrack?.(error?.status===429?'AI rate limited':error?.refused && error.status<500?'AI request declined':'AI request failed');
     state.campaignRun = null;
     render();
     notifyStageError(error, 'Campaign strategy failed.');
@@ -2945,6 +2980,12 @@ async function submitAccessRequest() {
 
 function isAccessDeniedError(message) {
   return String(message || '').toLowerCase().includes('invite-only pilot');
+}
+
+function trackGenerationResult(result){
+  const meta=result.meta || {};
+  const failed=meta.providerStatus==='failed'||meta.aiStatus==='failed'||meta.failureReason||meta.status==='failed';
+  window.marketmindTrack?.(failed?'AI result failed':'AI result returned');
 }
 
 function notifyStageError(error, fallback) {

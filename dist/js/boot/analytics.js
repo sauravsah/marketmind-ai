@@ -29,7 +29,10 @@
     // Queue early interactions while the deferred tracker loads. Never accept
     // account identifiers, campaign content or arbitrary event properties.
     var allowed = new Set(['Demo opened', 'Demo completed', 'Account created',
-      'Research received', 'Campaign ready', 'Feedback sent']);
+      'Research received', 'Campaign ready', 'Feedback sent', 'Demo signup clicked',
+      'Research attempted', 'Audience attempted', 'Opportunities attempted', 'Campaign attempted',
+      'AI rate limited', 'AI request declined', 'AI request failed', 'AI result failed',
+      'AI result returned', 'Research needs review']);
     var pending = [];
     function send(name) {
       try {

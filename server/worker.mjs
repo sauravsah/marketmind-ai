@@ -1,3 +1,4 @@
+import { foundingBenefit } from './founding.mjs';
 import { compactResearchNeedsAudienceEvidence } from '../js/research-readiness.js';
 import { researchMarket } from '../js/services/research.js';
 import { analyzeAudience } from '../js/services/audience.js';
@@ -255,7 +256,7 @@ async function handleFeedback(request, env) {
   const normalized = normalizeFeedbackPayload(payload);
   if (!normalized.ok) return jsonResponse({ error: normalized.error, requestId }, 400, requestId);
   const id = feedbackId();
-  console.log(JSON.stringify({ event: 'beta_feedback', feedbackId: id, requestId, user, ...normalized.value, submittedAt: new Date().toISOString(), durationMs: Date.now() - startedAt }));
+  console.log(JSON.stringify({ event: 'beta_feedback', feedbackId: id, requestId, user, ...normalized.value, priorityReview: Boolean((await foundingBenefit(env,auth.user))?.priorityFeedback), submittedAt: new Date().toISOString(), durationMs: Date.now() - startedAt }));
   return jsonResponse({ ok: true, feedbackId: id, requestId }, 201, requestId);
 }
 
@@ -285,6 +286,11 @@ export async function handleWorkerRequest(request, env = {}, ctx = {}) {
   if (request.method === 'GET' && url.pathname === '/api/usage') {
     const auth=await authenticateFirebaseRequest(request,{projectId:getPublicRuntimeConfig(env).firebase.projectId});
     if(!auth.ok)return jsonResponse({error:auth.message},auth.status);
+    if(url.searchParams.get('membership')==='1'){
+      const key=await anonymizeUserId(auth.user.uid);
+      if(!simpleRateLimit('membership',key,30,60000).ok)return jsonResponse({error:'Please wait'},429);
+      return jsonResponse({founding:await foundingBenefit(env,auth.user)});
+    }
     const access=checkGenerationAccess({email:auth.user.email,env});
     if(!access.allowed||!access.metered)return jsonResponse({error:'Usage unavailable'},403);
     const user=await anonymizeUserId(auth.user.uid);
