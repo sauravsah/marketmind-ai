@@ -7,7 +7,7 @@ export function signUpAccessNote(access) {
   if (access.mode === 'public') {
     const limit = Number(access.dailyLimit);
     return Number.isFinite(limit) && limit > 0
-      ? `Free accounts include up to ${limit} research and generation runs a day. Your saved work is never limited.`
+      ? `Free accounts include up to ${limit} research and generation runs a day. ${access.sharedLimit ? 'The whole site shares '+Number(access.sharedLimit)+' daily runs. ' : ''}You can explore the example without using a run.`
       : 'Free accounts include a daily allowance of research and generation runs.';
   }
   return 'MarketMind is in an invite-only pilot. Creating an account does not include research or generation access yet. Access is added by hand in small waves as pilot seats open.';

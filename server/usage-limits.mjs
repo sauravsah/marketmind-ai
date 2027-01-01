@@ -84,7 +84,7 @@ export function publicAccessSummary(env = {}) {
   const mode = accessMode(env);
   return {
     mode,
-    ...(envValue(env,'MM_FREE_PROFILE') ? {compact:true} : {}),
+    ...(envValue(env,'MM_FREE_PROFILE') ? {compact:true, ...(mode==='public' ? {sharedLimit:publicLimits(env).global} : {})} : {}),
     generationEnabled: !isDeploymentPreview(env) && !truthy(env?.GENERATION_DISABLED) &&
       (mode!=='public'||(publicProvidersApproved(env)&&!!redisCredentials(env)&&publicLimits(env).perUser>0&&publicLimits(env).global>0)),
     ...(mode === 'public' ? { dailyLimit: publicLimits(env).perUser } : {}),
@@ -229,10 +229,18 @@ export async function consumeGenerationQuota({ email = '', uidKey = '', env = {}
   try {
     const userCount = await quotaStore.increment(userKey, 1);
     if (userCount > limits.perUser) {
+      // A rejected retry must not cancel a pending failure refund.
+      await quotaStore.increment(userKey, -1).catch(() => {});
       return { allowed: false, status: 429, code: 'daily-user-limit', message: MESSAGES.userLimit(limits.perUser), retryAfterSeconds, limit: limits.perUser };
     }
-    const globalCount = await quotaStore.increment(globalKey, 1);
+    let globalCount;
+    try { globalCount = await quotaStore.increment(globalKey, 1); }
+    catch (error) {
+      await quotaStore.increment(userKey, -1).catch(() => {});
+      throw error;
+    }
     if (globalCount > limits.global) {
+      await quotaStore.increment(globalKey, -1).catch(() => {});
       await quotaStore.increment(userKey, -1).catch(() => {});
       return { allowed: false, status: 429, code: 'daily-global-limit', message: MESSAGES.globalLimit, retryAfterSeconds };
     }

@@ -1626,3 +1626,7 @@ h1 em, h2 em, .page-header h1 em, .auth-aside h2 em, .auth-form-card h1 em, .aut
   }
   .launch-listing img { display: block; }
 }
+
+.campaign-overview-actions { flex-wrap:wrap; max-width:100%; }
+[data-brief-share][hidden] { display:none!important; }
+.dashboard-page .hero-copy { min-width:0; overflow-wrap:anywhere; }
