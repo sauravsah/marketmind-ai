@@ -1,9 +1,9 @@
 // Private operator tool. Pipe a reviewed JSON array of {uid,createdAt} from
 // Firebase Auth into stdin. Include only genuine registrations, excluding
-// owner, QA and disabled accounts. Use epoch milliseconds and an explicit
-// ISO cutoff with timezone. Never use password exports or commit the output.
+// owner, QA and disabled accounts. Use epoch milliseconds and the official X
+// launch cutoff in IST. Never use password exports or commit the output.
 // Set the previous MM_FOUNDING_50 privately for subsequent batches.
-// node scripts/founding-50.mjs 2027-01-01T00:00:00+05:30 < /private/reviewed.json
+// node scripts/founding-50.mjs < /private/reviewed.json
 import {memberKey,roster} from '../server/founding.mjs';
 import {pathToFileURL} from 'node:url';
 
@@ -30,5 +30,5 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   for await(const chunk of process.stdin) input+=chunk;
   let rows;
   try{rows=JSON.parse(input)}catch{throw Error('Invalid JSON input')}
-  console.log(await prepare(rows,process.argv[2],process.env.MM_FOUNDING_50));
+  console.log(await prepare(rows,'2027-01-01T21:26:01+05:30',process.env.MM_FOUNDING_50));
 }
