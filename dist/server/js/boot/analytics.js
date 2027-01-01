@@ -4,7 +4,16 @@
 // scripts; the hosts it loads are allowed in server/security-headers.mjs.
   (function () {
     var host = location.hostname;
-    if (host !== 'marketmind-ai-five.vercel.app') return;
+    if (host !== 'marketmindai.site' && host !== 'marketmind-ai-five.vercel.app') return;
+    // Never load trackers on email actions, including when storage is blocked.
+    var hash = location.hash || '';
+    var query = new URLSearchParams(location.search);
+    var fragment = new URLSearchParams(hash.slice(hash.indexOf('?') + 1));
+    if ([query, fragment].some(function (p) { return p.has('oobCode') || p.has('mode') || p.has('continueUrl'); })) return;
+    try {
+      if (sessionStorage.getItem('marketmind.email-action')) return;
+    } catch (e) { return; }
+    if (navigator.globalPrivacyControl || navigator.doNotTrack === '1') return;
     var ga = document.createElement('script');
     ga.async = true;
     ga.src = 'https://www.googletagmanager.com/gtag/js?id=G-G4Q8FCXC3E';
