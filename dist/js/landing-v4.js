@@ -218,6 +218,21 @@ function pricingMarkup(access) {
   </section>`;
 }
 
+export function guideMarkup() {
+  return `<section class="mm-pricing" aria-label="About MarketMind AI" itemscope itemtype="https://schema.org/WebApplication">
+    <div><span class="v4-pill">Field guide</span><h2>What is <span itemprop="name">MarketMind AI</span>?</h2>
+    <link itemprop="url" href="https://marketmindai.site/">
+    <meta itemprop="applicationCategory" content="BusinessApplication">
+    <meta itemprop="operatingSystem" content="Web browser">
+    <p itemprop="description">MarketMind AI is a market research and campaign planning tool for founders and marketers. Start with a business question, review sources and audience claims, then choose a campaign idea to test.</p>
+    <p>The beta is free. The guided demo uses sample data and needs no sign-up. Live research requires a verified account and is subject to daily account and shared limits.</p></div>
+    <div><h3>Plan your first campaign</h3>
+    <p><a href="/campaign-brief-template.html">Free campaign brief template</a><br>Define the audience, separate evidence from assumptions and choose a success metric.</p>
+    <p><a href="/coffee-launch-example.html">Coffee launch campaign example</a><br>Compare two sampler messages and work out when a test is worth scaling.</p>
+    <h3>Can I share the results?</h3><p>Review the sources and edit the brief before exporting a PDF. AI suggestions are hypotheses to check against customer behaviour.</p></div>
+  </section>`;
+}
+
 export function landingV4Body(icon, access) {
-  return `<div class="lx-glow" aria-hidden="true"></div>${heroMarkup(icon, access)}${publicSampleStrategyMarkup()}${sourcesMarkup()}${manifestoMarkup()}${featuresMarkup()}${evidenceV4Markup()}${pricingMarkup(access)}${ctaMarkup(icon)}`;
+  return `<div class="lx-glow" aria-hidden="true"></div>${heroMarkup(icon, access)}${publicSampleStrategyMarkup()}${sourcesMarkup()}${manifestoMarkup()}${featuresMarkup()}${evidenceV4Markup()}${pricingMarkup(access)}${guideMarkup()}${ctaMarkup(icon)}`;
 }

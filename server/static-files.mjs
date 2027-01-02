@@ -3,6 +3,8 @@
 // local server, so neither can expose server code, tests, or tooling files.
 export const STATIC_FILES = [
   'index.html',
+  'campaign-brief-template.html',
+  'coffee-launch-example.html',
   '404.html',
   'privacy.html',
   'terms.html',
