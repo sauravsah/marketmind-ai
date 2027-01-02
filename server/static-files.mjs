@@ -28,6 +28,7 @@ export const STATIC_FILES = [
   'favicon-32.png',
   'apple-touch-icon.png',
   'og-image.png',
+  'marketmind-social-v3.png',
   '2feda25d4c07e339ce52f610d53510b5.txt',
   'robots.txt',
   'sitemap.xml',

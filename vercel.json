@@ -7,6 +7,7 @@
     }
   },
   "buildCommand": "npm run build:web",
+  "rewrites": [{ "source": "/go", "destination": "/index.html" }],
   "headers": [
     {
       "source": "/(.*)",
