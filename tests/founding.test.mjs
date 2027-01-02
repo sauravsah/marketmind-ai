@@ -36,8 +36,8 @@ test('public demo counts one finish and opens signup only on request',()=>{
  const dialog={addEventListener:(name,fn)=>{if(name==='click')click=fn},querySelector:()=>({focus(){}}),setAttribute(){},showModal(){},close(){}};
  const context={...onboarding,document:{body:{append(){}},createElement:()=>dialog},window:{marketmindTrack:n=>events.push(n)},sampleOverlay:({sample})=>sample.stage,navigate:n=>events.push(n)};
  runInNewContext(source.slice(source.indexOf('function openPublicDemo()'),source.indexOf('function attachPublicEvents()'))+'\nopenPublicDemo()',context);
- for(const name of ['signup','fill','next','next','claim','next','opp','next','back','next','signup'])click({target:{closest:()=>({dataset:{onboardingAction:'sample-'+name,index:'0',decision:'approved'}})}});
- assert.deepEqual(events,['Demo opened','Demo completed','Demo signup clicked','sign-up']);
+ for(const name of ['signup','next','back','next','next','claim','next','opp','next','back','next','signup'])click({target:{closest:()=>({dataset:{onboardingAction:'sample-'+name,index:'0',decision:'approved'}})}});
+ assert.deepEqual(events,['Demo opened','Demo research viewed','Demo audience viewed','Demo radar viewed','Demo completed','Demo signup clicked','sign-up']);
 });
 test('stale membership responses cannot display a badge on another account',async()=>{
  const target={hidden:true,isConnected:true,querySelector(){return this}};

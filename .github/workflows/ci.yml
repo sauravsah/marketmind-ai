@@ -15,3 +15,8 @@ jobs:
           node-version: '24'
       - run: npm test
       - run: npm run build
+      - name: Check anonymous demo and signup with mocked auth and no provider calls
+        run: |
+          python3 -m venv "$RUNNER_TEMP/demo"
+          "$RUNNER_TEMP/demo/bin/pip" install playwright==1.56.0
+          CHROME_BIN="$(command -v google-chrome)" "$RUNNER_TEMP/demo/bin/python" tests/browser/public-demo.py
