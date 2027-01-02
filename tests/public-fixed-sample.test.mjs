@@ -6,7 +6,7 @@ const html=landingV4Body(()=>'');
 const start=html.indexOf('<section class="v4-fixed-demo"');
 const sample=html.slice(start,html.indexOf('</section>',start)+10);
 test('landing offers a no-credit and no-account public evidence sample',()=>{
- assert.match(html,/data-scroll-to="sample-strategy" data-magnetic>Try a sample strategy/);
+ assert.match(html,/data-scroll-to="sample-strategy" data-magnetic>Read the survey example/);
  assert.match(sample,/id="sample-strategy"/);assert.match(sample,/no live generation/);
  assert.match(sample,/No account required/);
  assert.match(html,/This sample does not run live AI/);

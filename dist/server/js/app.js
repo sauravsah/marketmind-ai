@@ -435,7 +435,7 @@ function sampleOverlay(onboarding) {
   const stageChips = SAMPLE_STAGE_NAMES.map((name, index) => `<button type="button" class="onboarding-chip ${stage === index ? 'selected' : ''} ${unlocked[index] ? '' : 'locked'}" aria-disabled="${unlocked[index] ? 'false' : 'true'}" data-onboarding-action="sample-stage" data-stage="${index}">${escapeHtml(name)}</button>`).join('');
   let body = '';
   if (stage === 0) {
-    body = `<div class="onboarding-hint">The brief starts empty, exactly like the real form. One tap on the example fills it - no typing, no research spend.</div>${sampleFieldBox('Strategy question', sample.briefFilled ? SAMPLE_BRIEF.question : '', 'What challenge, launch, or opportunity are you exploring?')}${sampleFieldBox('Audience', sample.briefFilled ? SAMPLE_BRIEF.audience : '', 'e.g. First-time founders in India')}${sampleFieldBox('Market / region', sample.briefFilled ? SAMPLE_BRIEF.market : '', 'e.g. India')}${sampleFieldBox('Objective', sample.briefFilled ? SAMPLE_BRIEF.objective : '', 'Choose an objective')}${sample.briefFilled ? '' : `<button class="onboarding-starter" type="button" data-onboarding-action="sample-fill">Use this example - fills every field above</button>`}`;
+    body = `<div class="onboarding-hint">${onboarding.publicDemo ? 'Help Stride launch a running challenge. Review the sample brief, then see what the research suggests.' : 'The brief starts empty, exactly like the real form. One tap on the example fills it - no typing, no research spend.'}</div>${sampleFieldBox('Strategy question', sample.briefFilled ? SAMPLE_BRIEF.question : '', 'What challenge, launch, or opportunity are you exploring?')}${sampleFieldBox('Audience', sample.briefFilled ? SAMPLE_BRIEF.audience : '', 'e.g. First-time founders in India')}${sampleFieldBox('Market / region', sample.briefFilled ? SAMPLE_BRIEF.market : '', 'e.g. India')}${sampleFieldBox('Objective', sample.briefFilled ? SAMPLE_BRIEF.objective : '', 'Choose an objective')}${sample.briefFilled ? '' : `<button class="onboarding-starter" type="button" data-onboarding-action="sample-fill">Use this example - fills every field above</button>`}`;
   } else if (stage === 1) {
     body = `<div class="onboarding-hint">Example Market Intelligence: what a finished research run returns. Each signal keeps its evidence label - and each label here says it is simulated.</div><div class="sample-list">${SAMPLE_SIGNALS.map((signal) => `<div class="sample-card"><span class="sample-tag">Example signal</span><strong>${escapeHtml(signal.name)}</strong><span class="sample-evidence">${escapeHtml(signal.evidence)}</span></div>`).join('')}</div>`;
   } else if (stage === 2) {
@@ -445,7 +445,7 @@ function sampleOverlay(onboarding) {
   } else {
     body = `<div class="onboarding-hint">Example Campaign Strategy, built from "${escapeHtml(SAMPLE_OPPORTUNITIES[sample.selectedOpportunity ?? 0].name)}". In the real product every line links back to the evidence behind it.</div><div class="sample-list">${SAMPLE_CAMPAIGN.map((card) => `<div class="sample-card"><span class="sample-tag">${escapeHtml(card.tag)}</span><strong>${escapeHtml(card.name)}</strong><span class="sample-detail">${escapeHtml(card.detail)}</span></div>`).join('')}</div><div class="onboarding-hint">That is a complete workspace. Everything you tapped through was fixed example content - a real workspace builds this from live research that you start.</div>`;
   }
-  const nav = `<div class="onboarding-nav">${stage > 0 ? `<button class="quiet-button" type="button" data-onboarding-action="sample-back">Back</button>` : ''}${stage === 0 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${sample.briefFilled ? '' : 'disabled'}>Run example research ${icon('arrow', 15)}</button>` : ''}${stage === 1 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next">Review audience claims ${icon('arrow', 15)}</button>` : ''}${stage === 2 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${approvedCount > 0 ? '' : 'disabled'}>Open the radar ${icon('arrow', 15)}</button>` : ''}${stage === 3 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${sample.selectedOpportunity !== null ? '' : 'disabled'}>Build campaign direction ${icon('arrow', 15)}</button>` : ''}${stage===SAMPLE_STAGE_NAMES.length-1 && onboarding.publicDemo?'<button class="button button-primary" type="button" data-onboarding-action="sample-signup">Start my own brief for free</button>':''}<button class="text-button" type="button" data-onboarding-action="sample-leave">Leave example</button></div>`;
+  const nav = `<div class="onboarding-nav">${stage > 0 ? `<button class="quiet-button" type="button" data-onboarding-action="sample-back">Back</button>` : ''}${stage === 0 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${sample.briefFilled ? '' : 'disabled'}>${onboarding.publicDemo ? 'View sample research' : 'Run example research'} ${icon('arrow', 15)}</button>` : ''}${stage === 1 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next">Review audience claims ${icon('arrow', 15)}</button>` : ''}${stage === 2 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${approvedCount > 0 ? '' : 'disabled'}>Open the radar ${icon('arrow', 15)}</button>` : ''}${stage === 3 ? `<button class="button button-primary" type="button" data-onboarding-action="sample-next" ${sample.selectedOpportunity !== null ? '' : 'disabled'}>Build campaign direction ${icon('arrow', 15)}</button>` : ''}${stage===SAMPLE_STAGE_NAMES.length-1 && onboarding.publicDemo?'<button class="button button-primary" type="button" data-onboarding-action="sample-signup">Start my own brief for free</button>':''}<button class="text-button" type="button" data-onboarding-action="sample-leave">Leave example</button></div>`;
   return `<div class="feedback-overlay onboarding-overlay" data-onboarding-overlay><section class="feedback-dialog onboarding-dialog sample-dialog" role="dialog" aria-modal="true" aria-labelledby="onboarding-title"><button class="modal-close" type="button" aria-label="Leave example" data-onboarding-action="sample-leave">${icon('close', 17)}</button><div class="sample-banner">SAMPLE WORKSPACE · FIXED EXAMPLE DATA · NOT LIVE RESEARCH</div><h2 id="onboarding-title" class="sample-title">Stride - a running app</h2><div class="onboarding-chips sample-stages" aria-label="Example stages">${stageChips}</div>${body}${nav}</section></div>`;
 }
 
@@ -724,6 +724,9 @@ function attachMigrationEvents() {
 // This demo has no account, storage, generation or workspace side effects.
 function openPublicDemo(){
   const sample=createSampleSession();
+  sample.briefFilled=true;
+  const reached=new Set();
+  const milestones=['Demo opened','Demo research viewed','Demo audience viewed','Demo radar viewed','Demo completed'];
   let finished=false;
   const dialog=document.createElement('dialog');
   dialog.className='guided-demo';
@@ -748,16 +751,19 @@ function openPublicDemo(){
     if(action==='sample-leave'){dialog.close();return}
     if(advanceSample(sample,action,button)){
       paint();
+      if(sample.stage>0 && !reached.has(sample.stage)){
+        reached.add(sample.stage);
+        window.marketmindTrack?.(milestones[sample.stage]);
+      }
       if(!finished && sample.stage===SAMPLE_STAGE_NAMES.length-1){
         finished=true;
-        window.marketmindTrack?.('Demo completed');
       }
     }
   });
   document.body.append(dialog);
   paint();
   dialog.showModal();
-  window.marketmindTrack?.('Demo opened');
+  window.marketmindTrack?.(milestones[0]);
 }
 
 function advanceSample(sample,action,element){

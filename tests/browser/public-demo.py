@@ -18,15 +18,18 @@ try:
    page.route('**/js/auth.js',lambda r:r.fulfill(content_type='text/javascript',body=anon))
    page.route('**/api/**',lambda r:(calls.append(r.request.url),r.abort()))
    page.goto('http://localhost:4184/')
-   page.get_by_role("button",name="Explore a campaign",exact=True).wait_for()
+   page.get_by_role("button",name="Try the free demo",exact=True).wait_for()
+   page.evaluate("window.demoEvents=[];window.marketmindTrack=name=>window.demoEvents.push(name)")
    page.screenshot(path=f"/tmp/landing-{width}.png",timeout=30000)
-   page.get_by_role('button',name='Explore a campaign',exact=True).click()
+   page.get_by_role('button',name='Try the free demo',exact=True).click()
    page.evaluate('window.releaseAuth()')
    assert not page.locator('.public-loading').count()
    def click(name):
     page.get_by_role('button',name=name).first.click()
-   click('Use this example')
-   click('Run example research')
+   assert 'Gen Z students' in page.locator('.guided-demo').inner_text()
+   click('View sample research')
+   click('Back')
+   click('View sample research')
    click('Review audience claims')
    assert page.get_by_role('button',name='Open the radar').is_disabled()
    click('Approve')
@@ -34,6 +37,15 @@ try:
    click('Campus run-club challenges')
    click('Build campaign direction')
    page.get_by_text('Run your first 5K',exact=False).first.wait_for()
+   assert page.evaluate('window.demoEvents')==['Demo opened','Demo research viewed','Demo audience viewed','Demo radar viewed','Demo completed']
+   if width!=390:
+    click('Start my own brief for free')
+    page.get_by_text('Create your account.',exact=True).wait_for()
+    assert page.evaluate('window.demoEvents.at(-1)')=='Demo signup clicked'
+    assert not calls and not errors,(calls,errors)
+    page.close()
+    print('demo to signup',width,'OK')
+    continue
    page.keyboard.press('Escape')
    page.locator('.guided-demo').wait_for(state='detached')
    assert page.url.endswith("/")
