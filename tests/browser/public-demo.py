@@ -17,9 +17,9 @@ try:
    page.on('pageerror',lambda e:errors.append(str(e)))
    page.route('**/js/auth.js',lambda r:r.fulfill(content_type='text/javascript',body=anon))
    page.route('**/api/**',lambda r:(calls.append(r.request.url),r.abort()))
+   page.add_init_script("window.demoEvents=[]; window.marketmindTrack=(name)=>{window.demoEvents.push(name)};")
    page.goto('http://localhost:4184/')
    page.get_by_role("button",name="Try the free demo",exact=True).wait_for()
-   page.evaluate("window.demoEvents=[];window.marketmindTrack=name=>window.demoEvents.push(name)")
    page.screenshot(path=f"/tmp/landing-{width}.png",timeout=30000)
    page.get_by_role('button',name='Try the free demo',exact=True).click()
    page.evaluate('window.releaseAuth()')
@@ -37,7 +37,9 @@ try:
    click('Campus run-club challenges')
    click('Build campaign direction')
    page.get_by_text('Run your first 5K',exact=False).first.wait_for()
-   assert page.evaluate('window.demoEvents')==['Demo opened','Demo research viewed','Demo audience viewed','Demo radar viewed','Demo completed']
+   events=page.evaluate('() => Array.from(window.demoEvents)')
+   print('milestones',width,events,flush=True)
+   assert events==['Demo opened','Demo research viewed','Demo audience viewed','Demo radar viewed','Demo completed']
    if width!=390:
     click('Start my own brief for free')
     page.get_by_text('Create your account.',exact=True).wait_for()
