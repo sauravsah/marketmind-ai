@@ -13,7 +13,7 @@ test('public discovery and preview URLs agree',()=>{
    assert.ok(read(path||'index.html').includes('rel="canonical" href="'+url+'"'));
    assert.ok(map.includes('<loc>'+url+'</loc>'));
  }
- assert.equal(read('index.html').split('https://'+host+'/og-image.png?v=2').length,3);
+ assert.equal(read('index.html').split('https://'+host+'/marketmind-social-v3.png').length,3);
 });
 test('live beta explains the shared cap without advertising generation when paused',()=>{
  const html=enabled=>landingV4Body(()=>'',{compact:true,generationEnabled:enabled,dailyLimit:4});
@@ -36,7 +36,7 @@ test('analytics skips previews, private email actions and privacy opt-outs',()=>
 });
 test('large social card matches the published PNG and has accessible copy',()=>{
  const html=read('index.html');
- const png=readFileSync('og-image.png');
+ const png=readFileSync('marketmind-social-v3.png');
  assert.equal(png.toString('ascii',1,4),'PNG');
  for(const [field,offset] of [['width',16],['height',20]]){
    assert.ok(html.includes('property="og:image:'+field+'" content="'+png.readUInt32BE(offset)+'"'));
