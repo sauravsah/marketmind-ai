@@ -61,6 +61,7 @@ try:
   page.set_default_timeout(4000)
   page.route('**/js/auth.js',lambda r:r.fulfill(content_type='text/javascript',body=MOCK))
   page.route('**/api/**',lambda r:(calls.append(r.request.url),r.abort()))
+  page.route('**/api/usage?membership=1',lambda r:r.fulfill(json={'founding':None}))
   page.route('**/api/usage',lambda r:r.fulfill(json={'remaining':1,'sharedRemaining':1,'sharedAvailable':True,'resetAt':4102444800000}))
   page.goto('http://localhost:4184/#dashboard')
   click('Skip tour')
