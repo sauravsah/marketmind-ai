@@ -33,6 +33,12 @@
       'Research attempted', 'Audience attempted', 'Opportunities attempted', 'Campaign attempted',
       'AI rate limited', 'AI request declined', 'AI request failed', 'AI result failed',
       'AI result returned', 'Research needs review']);
+    var aiSources = new Map([
+      ['chatgpt.com','ChatGPT'], ['chat.openai.com','ChatGPT'],
+      ['perplexity.ai','Perplexity'], ['gemini.google.com','Gemini'],
+      ['claude.ai','Claude'], ['copilot.microsoft.com','Copilot'], ['grok.com','Grok']
+    ]);
+    aiSources.forEach(function (name) { allowed.add('AI referral - '+name); });
     var pending = [];
     function send(name) {
       try {
@@ -44,6 +50,12 @@
       if (pending === null) send(name);
       else if (pending.length < 30) pending.push(name);
     };
+    // Classify only known external hosts. Never forward arbitrary referral text.
+    try {
+      var ref = document.referrer ? new URL(document.referrer).hostname : query.get('utm_source');
+      var source = aiSources.get((ref || '').toLowerCase().replace(/^www[.]/,''));
+      if (source) window.marketmindTrack('AI referral - '+source);
+    } catch (_) { /* No usable referrer */ }
     umami.onload = function () {
       var queue = pending;
       pending = null;

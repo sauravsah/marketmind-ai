@@ -1,0 +1,21 @@
+name: Notify IndexNow
+on:
+  push:
+    branches: [main]
+    paths: ['*.html']
+permissions:
+  contents: read
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Announce changed public pages after deployment
+        shell: bash
+        run: |
+          mapfile -t pages < <(git diff --name-only --diff-filter=AM HEAD^ HEAD -- '*.html')
+          node scripts/indexnow.mjs "${pages[@]}"
